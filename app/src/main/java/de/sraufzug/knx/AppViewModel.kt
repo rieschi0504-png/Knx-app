@@ -10,6 +10,9 @@ import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.data.GaKey
 import de.sraufzug.knx.data.Room
+import de.sraufzug.knx.data.TileSetting
+import de.sraufzug.knx.ui.Category
+import de.sraufzug.knx.ui.tileSettings
 import de.sraufzug.knx.knx.ConnectionState
 import de.sraufzug.knx.knx.Dpt
 import de.sraufzug.knx.knx.GroupAddress
@@ -345,6 +348,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             list[a] = r.devices[b]
             list[b] = r.devices[a]
             r.copy(devices = list)
+        }
+    }
+
+    // ---------- Große Kacheln je Raum ----------
+
+    private fun updateTiles(roomId: String, change: (List<TileSetting>) -> List<TileSetting>) = updateRooms { rooms ->
+        rooms.map { r -> if (r.id == roomId) r.copy(tiles = change(r.tileSettings())) else r }
+    }
+
+    fun renameTile(roomId: String, category: Category, title: String) = updateTiles(roomId) { list ->
+        val t = title.trim()
+        list.map { if (it.category == category.name) it.copy(title = if (t == category.title) "" else t) else it }
+    }
+
+    fun moveTile(roomId: String, category: Category, delta: Int) = updateTiles(roomId) { list ->
+        list.moved({ it.category == category.name }, delta)
+    }
+
+    fun addTile(roomId: String, category: Category) = updateTiles(roomId) { list ->
+        if (list.any { it.category == category.name }) list else list + TileSetting(category.name)
+    }
+
+    /** Löscht die Kachel und alle Geräte dieser Kategorie im Raum. */
+    fun deleteTile(roomId: String, category: Category) = updateRooms { rooms ->
+        rooms.map { r ->
+            if (r.id != roomId) r
+            else r.copy(
+                tiles = r.tileSettings().filterNot { it.category == category.name },
+                devices = r.devices.filterNot { it.type in category.types },
+            )
         }
     }
 

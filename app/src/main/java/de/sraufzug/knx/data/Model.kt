@@ -97,7 +97,12 @@ data class Room(
     val id: String = newId(),
     val name: String,
     val devices: List<Device> = emptyList(),
+    /** Große Kacheln des Raums (Licht, Jalousie, …) in eigener Reihenfolge; null = Standard. */
+    val tiles: List<TileSetting>? = null,
 )
+
+/** Eine große Kachel im Raum: Kategorie (Name der ui.Category) und optional eigener Titel. */
+data class TileSetting(val category: String, val title: String = "")
 
 data class AppConfig(
     val host: String = "",

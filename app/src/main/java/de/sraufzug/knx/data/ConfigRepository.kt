@@ -30,12 +30,16 @@ object ConfigJson {
         c.rooms.forEach { r ->
             val devices = JSONArray()
             r.devices.forEach { d -> devices.put(deviceJson(d)) }
-            rooms.put(
-                JSONObject()
-                    .put("id", r.id)
-                    .put("name", r.name)
-                    .put("devices", devices),
-            )
+            val room = JSONObject()
+                .put("id", r.id)
+                .put("name", r.name)
+                .put("devices", devices)
+            r.tiles?.let { tiles ->
+                val arr = JSONArray()
+                tiles.forEach { t -> arr.put(JSONObject().put("category", t.category).put("title", t.title)) }
+                room.put("tiles", arr)
+            }
+            rooms.put(room)
         }
         return JSONObject()
             .put("version", 1)
@@ -72,6 +76,9 @@ object ConfigJson {
                     id = r.optString("id").ifBlank { newId() },
                     name = r.optString("name"),
                     devices = objects(r.optJSONArray("devices")).map { parseDevice(it) },
+                    tiles = r.optJSONArray("tiles")?.let { arr ->
+                        objects(arr).map { TileSetting(it.optString("category"), it.optString("title")) }
+                    },
                 )
             },
         )

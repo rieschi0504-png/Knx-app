@@ -249,6 +249,93 @@ fun RoomDialog(
 }
 
 @Composable
+fun TileDialog(
+    title: String,
+    defaultTitle: String,
+    deviceCount: Int,
+    onSave: (String) -> Unit,
+    onMove: (Int) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(title) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Kachel löschen?") },
+            text = {
+                Text(
+                    if (deviceCount > 0) "Die Kachel „$title“ und ihre $deviceCount Geräte werden gelöscht."
+                    else "Die Kachel „$title“ wird entfernt. Über „+“ kannst du sie wieder hinzufügen.",
+                )
+            },
+            confirmButton = { TextButton(onClick = onDelete) { Text("Löschen", color = OfflineRed) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } },
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kachel bearbeiten") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name, Standard: $defaultTitle") },
+                    singleLine = true,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reihenfolge", modifier = Modifier.weight(1f))
+                    IconButton(onClick = { onMove(-1) }) {
+                        Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Nach links")
+                    }
+                    IconButton(onClick = { onMove(1) }) {
+                        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Nach rechts")
+                    }
+                }
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Kachel löschen", color = OfflineRed)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name) }) { Text("Speichern") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
+fun AddTileDialog(options: List<Category>, onAdd: (Category) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kachel hinzufügen") },
+        text = {
+            Column {
+                options.forEach { c ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = false, onClick = { onAdd(c) }, role = Role.Button)
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(c.icon, contentDescription = null, tint = Amber)
+                        Spacer(Modifier.width(16.dp))
+                        Text(c.title)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+@Composable
 private fun SectionTitle(text: String) {
     Text(
         text,

@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.ui.graphics.vector.ImageVector
 import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
+import de.sraufzug.knx.data.Room
+import de.sraufzug.knx.data.TileSetting
 import de.sraufzug.knx.knx.Dpt
 import kotlin.math.roundToInt
 
@@ -69,4 +71,23 @@ enum class Category(
             MORE -> if (devices.size == 1) "1 Eintrag" else "${devices.size} Einträge"
         }
     }
+}
+
+/** Eine große Kachel, wie sie im Raum angezeigt wird. */
+data class RoomTile(val category: Category, val title: String)
+
+/** Standard-Kacheln: Licht, Jalousie, Temperatur – „Weitere“ nur, wenn dort Geräte sind. */
+fun defaultTileSettings(room: Room): List<TileSetting> =
+    listOf(Category.LIGHT, Category.BLIND, Category.CLIMATE).map { TileSetting(it.name) } +
+        if (Category.MORE.devicesIn(room.devices).isNotEmpty()) listOf(TileSetting(Category.MORE.name)) else emptyList()
+
+fun Room.tileSettings(): List<TileSetting> = tiles ?: defaultTileSettings(this)
+
+fun Room.roomTiles(): List<RoomTile> = tileSettings()
+    .mapNotNull { s -> Category.entries.firstOrNull { it.name == s.category }?.let { RoomTile(it, s.title.ifBlank { it.title }) } }
+    .distinctBy { it.category }
+
+fun Room.missingCategories(): List<Category> {
+    val present = roomTiles().map { it.category }.toSet()
+    return Category.entries.filter { it !in present }
 }

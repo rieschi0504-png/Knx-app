@@ -34,6 +34,10 @@ import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.knx.ConnectionState
 
+private data class TileEdit(val roomId: String, val category: Category, val title: String, val deviceCount: Int)
+
+private val CATEGORY_TILE_HEIGHT = 110.dp
+
 private data class RoomEdit(val roomId: String?, val name: String)
 private data class DeviceEdit(val roomId: String, val device: Device, val isNew: Boolean, val category: Category)
 
@@ -53,6 +57,8 @@ fun KnxApp(vm: AppViewModel) {
     var controlDeviceId by remember { mutableStateOf<String?>(null) }
     var deviceEdit by remember { mutableStateOf<DeviceEdit?>(null) }
     var roomEdit by remember { mutableStateOf<RoomEdit?>(null) }
+    var tileEdit by remember { mutableStateOf<TileEdit?>(null) }
+    var addTileRoomId by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(message) {
@@ -164,10 +170,11 @@ fun KnxApp(vm: AppViewModel) {
             ) { page ->
                 val room = rooms[page]
                 var selectedCategory by rememberSaveable(room.id) { mutableStateOf(Category.LIGHT) }
-                val visibleCategories = Category.entries.filter {
-                    it != Category.MORE || editMode || it.devicesIn(room.devices).isNotEmpty()
-                }
-                val category = if (selectedCategory in visibleCategories) selectedCategory else Category.LIGHT
+                val tiles = room.roomTiles()
+                val missing = room.missingCategories()
+                val category = tiles.firstOrNull { it.category == selectedCategory }?.category
+                    ?: tiles.firstOrNull()?.category ?: Category.LIGHT
+                val categoryTitle = tiles.firstOrNull { it.category == category }?.title ?: category.title
                 val categoryDevices = category.devicesIn(room.devices)
                 val addNew = {
                     deviceEdit = DeviceEdit(room.id, Device(type = category.types.first()), isNew = true, category = category)
@@ -183,24 +190,54 @@ fun KnxApp(vm: AppViewModel) {
                     // Große Kategorie-Kacheln: Licht · Jalousie · Temperatur (· Weitere)
                     item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            visibleCategories.forEach { c ->
+                            tiles.forEach { tile ->
+                                val c = tile.category
                                 val devs = c.devicesIn(room.devices)
                                 CategoryTile(
                                     category = c,
+                                    title = tile.title,
                                     summary = c.summary(devs, values),
                                     active = c.isActive(devs, values),
                                     selected = c == category,
+                                    editMode = editMode,
                                     onClick = { selectedCategory = c },
+                                    onEdit = { tileEdit = TileEdit(room.id, c, tile.title, devs.size) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            if (editMode && missing.isNotEmpty()) {
+                                OutlinedCard(
+                                    onClick = { addTileRoomId = room.id },
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .width(48.dp)
+                                        .height(CATEGORY_TILE_HEIGHT),
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.Add, contentDescription = "Kachel hinzufügen", tint = Amber)
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    if (tiles.isEmpty()) {
+                        item(key = "no-tiles", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                if (editMode) "Keine Kacheln in diesem Raum. Tippe auf „+“, um eine hinzuzufügen."
+                                else "Keine Kacheln in diesem Raum. Tippe oben auf den Stift und dann auf „+“.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    } else {
 
                     // Überschrift der gewählten Kategorie mit Sammelbefehlen
                     item(key = "header-${category.name}", span = { GridItemSpan(maxLineSpan) }) {
                         CategoryHeader(
                             category = category,
+                            title = categoryTitle,
                             hasDevices = categoryDevices.isNotEmpty(),
                             onAllOff = { categoryDevices.forEach { vm.switch(it, false) } },
                             onAllUp = { categoryDevices.forEach { vm.blindMove(it, down = false) } },
@@ -260,6 +297,7 @@ fun KnxApp(vm: AppViewModel) {
                             }
                         }
                     }
+                    }
             }
         }
     }
@@ -279,6 +317,27 @@ fun KnxApp(vm: AppViewModel) {
             onDismiss = { deviceEdit = null },
             allowedTypes = edit.category.types,
             title = if (edit.isNew) edit.category.newTitle else "${edit.category.title} bearbeiten",
+        )
+    }
+
+    tileEdit?.let { edit ->
+        TileDialog(
+            title = edit.title,
+            defaultTitle = edit.category.title,
+            deviceCount = edit.deviceCount,
+            onSave = { vm.renameTile(edit.roomId, edit.category, it); tileEdit = null },
+            onMove = { vm.moveTile(edit.roomId, edit.category, it) },
+            onDelete = { vm.deleteTile(edit.roomId, edit.category); tileEdit = null },
+            onDismiss = { tileEdit = null },
+        )
+    }
+
+    addTileRoomId?.let { roomId ->
+        val options = rooms.firstOrNull { it.id == roomId }?.missingCategories().orEmpty()
+        AddTileDialog(
+            options = options,
+            onAdd = { vm.addTile(roomId, it); addTileRoomId = null },
+            onDismiss = { addTileRoomId = null },
         )
     }
 
@@ -484,10 +543,13 @@ private fun AddTile(label: String, onClick: () -> Unit) {
 @Composable
 private fun CategoryTile(
     category: Category,
+    title: String,
     summary: String,
     active: Boolean,
     selected: Boolean,
+    editMode: Boolean,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
@@ -496,7 +558,7 @@ private fun CategoryTile(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = container),
         border = if (selected) BorderStroke(2.dp, Amber) else null,
-        modifier = modifier.aspectRatio(0.9f),
+        modifier = modifier.height(CATEGORY_TILE_HEIGHT),
     ) {
         Column(
             Modifier
@@ -504,15 +566,23 @@ private fun CategoryTile(
                 .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(
-                category.icon,
-                contentDescription = null,
-                tint = if (active || selected) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(30.dp),
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Icon(
+                    category.icon,
+                    contentDescription = null,
+                    tint = if (active || selected) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(30.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                if (editMode) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Kachel bearbeiten", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
             Column {
                 Text(
-                    category.title,
+                    title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -533,6 +603,7 @@ private fun CategoryTile(
 @Composable
 private fun CategoryHeader(
     category: Category,
+    title: String,
     hasDevices: Boolean,
     onAllOff: () -> Unit,
     onAllUp: () -> Unit,
@@ -545,7 +616,7 @@ private fun CategoryHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            category.title,
+            title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
