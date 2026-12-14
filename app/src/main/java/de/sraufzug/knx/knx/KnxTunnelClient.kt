@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -72,6 +73,14 @@ class KnxTunnelClient(
     fun stop() {
         runJob?.cancel()
         runJob = null
+        _state.value = ConnectionState.Disconnected
+    }
+
+    /** Wie [stop], wartet aber, bis die Abmeldung an der Schnittstelle gesendet ist (für Widgets). */
+    suspend fun stopAndWait() {
+        val job = runJob
+        runJob = null
+        job?.cancelAndJoin()
         _state.value = ConnectionState.Disconnected
     }
 

@@ -15,6 +15,8 @@ import de.sraufzug.knx.knx.GroupAddress
 import de.sraufzug.knx.knx.GroupTelegram
 import de.sraufzug.knx.knx.KnxTunnelClient
 import de.sraufzug.knx.knx.TelegramKind
+import de.sraufzug.knx.widget.ValueCache
+import de.sraufzug.knx.widget.WidgetUpdater
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +53,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             client.telegrams.collect { t ->
-                if (t.hasValue) _values.update { it + (t.ga to t.data) }
+                if (t.hasValue) {
+                    _values.update { it + (t.ga to t.data) }
+                    shareWithWidgets(mapOf(t.ga to t.data))
+                }
                 _monitor.update { (listOf(MonitorEntry(System.currentTimeMillis(), t)) + it).take(MONITOR_SIZE) }
                 if (t.kind == TelegramKind.SECURE && !secureHintShown && isKnownAddress(t.ga)) {
                     secureHintShown = true
@@ -112,6 +117,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val withWrite = values + (ga to data)
                 if (statusGa != null) withWrite + (statusGa to data) else withWrite
             }
+            shareWithWidgets(if (statusGa != null) mapOf(ga to data, statusGa to data) else mapOf(ga to data))
             if (statusGa != null && statusGa != ga) {
                 delay(STATUS_REREAD_DELAY_MS)
                 client.groupRead(statusGa)
@@ -142,6 +148,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         readJob?.cancel()
         readJob = viewModelScope.launch { readAllStatus() }
+    }
+
+    // ---------- Widgets ----------
+
+    private val pendingForWidgets = mutableMapOf<Int, ByteArray>()
+    private var widgetJob: Job? = null
+
+    /** Sammelt Werte kurz und gibt sie dann an die Widgets weiter (Startbildschirm aktualisieren). */
+    private fun shareWithWidgets(values: Map<Int, ByteArray>) {
+        pendingForWidgets.putAll(values)
+        if (widgetJob?.isActive == true) return
+        widgetJob = viewModelScope.launch {
+            delay(WIDGET_REFRESH_DELAY_MS)
+            val snapshot = pendingForWidgets.toMap()
+            pendingForWidgets.clear()
+            val app = getApplication<Application>()
+            try {
+                ValueCache.putAll(app, snapshot)
+                WidgetUpdater.updateAll(app)
+            } catch (e: Exception) {
+                // Widgets sind optional – Fehler hier nicht in die App tragen
+            }
+        }
     }
 
     fun clearMonitor() {
@@ -176,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun save(newConfig: AppConfig) {
         _config.value = newConfig
+        shareWithWidgets(emptyMap())
         try {
             repo.save(newConfig)
         } catch (e: Exception) {
@@ -253,6 +283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 class MonitorEntry(val time: Long, val telegram: GroupTelegram)
 
 private const val MONITOR_SIZE = 40
+private const val WIDGET_REFRESH_DELAY_MS = 1_500L
 private const val STATUS_REREAD_DELAY_MS = 700L
 private const val READ_SPACING_MS = 100L
 
