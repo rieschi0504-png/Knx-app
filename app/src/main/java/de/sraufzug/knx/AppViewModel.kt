@@ -220,6 +220,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rooms.map { r -> if (r.id == roomId) r.copy(devices = r.devices.moved({ it.id == deviceId }, delta)) else r }
     }
 
+    /** Tauscht die Reihenfolge zweier Geräte (für Verschieben innerhalb einer Kategorie). */
+    fun swapDevices(roomId: String, firstId: String, secondId: String) = updateRooms { rooms ->
+        rooms.map { r ->
+            if (r.id != roomId) return@map r
+            val a = r.devices.indexOfFirst { it.id == firstId }
+            val b = r.devices.indexOfFirst { it.id == secondId }
+            if (a < 0 || b < 0) return@map r
+            val list = r.devices.toMutableList()
+            list[a] = r.devices[b]
+            list[b] = r.devices[a]
+            r.copy(devices = list)
+        }
+    }
+
     private fun updateRooms(change: (List<Room>) -> List<Room>) {
         save(_config.value.let { it.copy(rooms = change(it.rooms)) })
     }

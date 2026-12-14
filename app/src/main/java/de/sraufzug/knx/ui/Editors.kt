@@ -38,6 +38,8 @@ fun DeviceEditor(
     onSave: (Device) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    allowedTypes: List<DeviceType> = DeviceType.entries,
+    title: String? = null,
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var type by remember { mutableStateOf(initial.type) }
@@ -67,7 +69,7 @@ fun DeviceEditor(
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Abbrechen") }
                     Text(
-                        if (isNew) "Neues Gerät" else "Gerät bearbeiten",
+                        title ?: if (isNew) "Neues Gerät" else "Gerät bearbeiten",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -103,9 +105,11 @@ fun DeviceEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    SectionTitle("Gerätetyp")
-                    DeviceType.entries.forEach { t ->
-                        RadioRow(selected = t == type, label = t.label) { type = t }
+                    if (allowedTypes.size > 1) {
+                        SectionTitle("Art")
+                        allowedTypes.forEach { t ->
+                            RadioRow(selected = t == type, label = t.label) { type = t }
+                        }
                     }
 
                     SectionTitle("Gruppenadressen")

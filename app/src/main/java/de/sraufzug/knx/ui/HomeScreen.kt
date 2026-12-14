@@ -1,11 +1,13 @@
 package de.sraufzug.knx.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,7 +33,9 @@ import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.knx.ConnectionState
 
 private data class RoomEdit(val roomId: String?, val name: String)
-private data class DeviceEdit(val roomId: String, val device: Device, val isNew: Boolean)
+private data class DeviceEdit(val roomId: String, val device: Device, val isNew: Boolean, val category: Category)
+
+private fun categoryOf(device: Device): Category = Category.entries.first { device.type in it.types }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,31 +149,70 @@ fun KnxApp(vm: AppViewModel) {
             }
 
             if (room != null) {
-                if (room.devices.isEmpty() && !editMode) {
-                    EmptyHint(
-                        text = "In „${room.name}“ sind noch keine Geräte.",
-                        button = "Gerät hinzufügen",
-                        onClick = {
-                            editMode = true
-                            deviceEdit = DeviceEdit(room.id, Device(), isNew = true)
-                        },
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 150.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(room.devices, key = { it.id }) { device ->
+                var selectedCategory by rememberSaveable(room.id) { mutableStateOf(Category.LIGHT) }
+                val visibleCategories = Category.entries.filter {
+                    it != Category.MORE || editMode || it.devicesIn(room.devices).isNotEmpty()
+                }
+                val category = if (selectedCategory in visibleCategories) selectedCategory else Category.LIGHT
+                val categoryDevices = category.devicesIn(room.devices)
+                val addNew = {
+                    deviceEdit = DeviceEdit(room.id, Device(type = category.types.first()), isNew = true, category = category)
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // Große Kategorie-Kacheln: Licht · Jalousie · Temperatur (· Weitere)
+                    item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            visibleCategories.forEach { c ->
+                                val devs = c.devicesIn(room.devices)
+                                CategoryTile(
+                                    category = c,
+                                    summary = c.summary(devs, values),
+                                    active = c.isActive(devs, values),
+                                    selected = c == category,
+                                    onClick = { selectedCategory = c },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    // Überschrift der gewählten Kategorie mit Sammelbefehlen
+                    item(key = "header-${category.name}", span = { GridItemSpan(maxLineSpan) }) {
+                        CategoryHeader(
+                            category = category,
+                            hasDevices = categoryDevices.isNotEmpty(),
+                            onAllOff = { categoryDevices.forEach { vm.switch(it, false) } },
+                            onAllUp = { categoryDevices.forEach { vm.blindMove(it, down = false) } },
+                            onAllDown = { categoryDevices.forEach { vm.blindMove(it, down = true) } },
+                        )
+                    }
+
+                    if (categoryDevices.isEmpty()) {
+                        item(key = "empty-${category.name}", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                category.emptyText + " Tippe auf „${category.addLabel}“ und trag die Gruppenadressen ein.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+
+                    items(categoryDevices, key = { it.id }) { device ->
                             DeviceTile(
                                 device = device,
                                 values = values,
                                 editMode = editMode,
                                 onClick = {
                                     if (editMode) {
-                                        deviceEdit = DeviceEdit(room.id, device, isNew = false)
+                                        deviceEdit = DeviceEdit(room.id, device, isNew = false, category = categoryOf(device))
                                     } else {
                                         when (device.type) {
                                             DeviceType.SWITCH, DeviceType.DIMMER ->
@@ -182,21 +225,24 @@ fun KnxApp(vm: AppViewModel) {
                                 },
                                 onLongClick = {
                                     if (editMode) {
-                                        deviceEdit = DeviceEdit(room.id, device, isNew = false)
+                                        deviceEdit = DeviceEdit(room.id, device, isNew = false, category = categoryOf(device))
                                     } else if (device.type != DeviceType.VALUE && device.type != DeviceType.SCENE) {
                                         controlDeviceId = device.id
                                     }
                                 },
-                                onMove = { delta -> vm.moveDevice(room.id, device.id, delta) },
+                                onMove = { delta ->
+                                    val i = categoryDevices.indexOfFirst { it.id == device.id }
+                                    categoryDevices.getOrNull(i + delta)?.let { other ->
+                                        vm.swapDevices(room.id, device.id, other.id)
+                                    }
+                                },
                             )
                         }
-                        if (editMode) {
-                            item(key = "add") {
-                                AddTile { deviceEdit = DeviceEdit(room.id, Device(), isNew = true) }
-                            }
+                        // Neues Gerät in dieser Kategorie – dort werden die Adressen eingetragen
+                        item(key = "add-${category.name}") {
+                            AddTile(category.addLabel, onClick = addNew)
                         }
                     }
-                }
             }
         }
     }
@@ -214,6 +260,8 @@ fun KnxApp(vm: AppViewModel) {
             onSave = { vm.upsertDevice(edit.roomId, it); deviceEdit = null },
             onDelete = { vm.deleteDevice(edit.roomId, edit.device.id); deviceEdit = null },
             onDismiss = { deviceEdit = null },
+            allowedTypes = edit.category.types,
+            title = if (edit.isNew) edit.category.newTitle else "${edit.category.title} bearbeiten",
         )
     }
 
@@ -395,7 +443,7 @@ private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
 }
 
 @Composable
-private fun AddTile(onClick: () -> Unit) {
+private fun AddTile(label: String, onClick: () -> Unit) {
     OutlinedCard(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
@@ -410,7 +458,90 @@ private fun AddTile(onClick: () -> Unit) {
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, tint = Amber, modifier = Modifier.size(36.dp))
             Spacer(Modifier.height(6.dp))
-            Text("Gerät hinzufügen", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryTile(
+    category: Category,
+    summary: String,
+    active: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
+        border = if (selected) BorderStroke(2.dp, Amber) else null,
+        modifier = modifier.aspectRatio(0.9f),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Icon(
+                category.icon,
+                contentDescription = null,
+                tint = if (active || selected) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(30.dp),
+            )
+            Column {
+                Text(
+                    category.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(
+    category: Category,
+    hasDevices: Boolean,
+    onAllOff: () -> Unit,
+    onAllUp: () -> Unit,
+    onAllDown: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            category.title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        if (hasDevices) {
+            when (category) {
+                Category.LIGHT -> TextButton(onClick = onAllOff) { Text("Alle aus") }
+                Category.BLIND -> {
+                    TextButton(onClick = onAllUp) { Text("Alle auf") }
+                    TextButton(onClick = onAllDown) { Text("Alle ab") }
+                }
+                Category.CLIMATE, Category.MORE -> Unit
+            }
         }
     }
 }
