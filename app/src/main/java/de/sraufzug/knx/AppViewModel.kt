@@ -276,6 +276,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             listOf(GaKey.ACTUAL),
             listOf(GaKey.SETPOINT_STATUS, GaKey.SETPOINT),
             listOf(GaKey.STATUS),
+            listOf(GaKey.UPPER_STATUS),
+            listOf(GaKey.LOWER_STATUS),
         )
         val addresses = _config.value.rooms.flatMap { it.devices }.flatMap { d ->
             keys.mapNotNull { group -> group.firstNotNullOfOrNull { d.gaOf(it) } }

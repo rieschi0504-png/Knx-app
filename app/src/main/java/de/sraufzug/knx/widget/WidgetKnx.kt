@@ -83,7 +83,7 @@ object WidgetKnx {
         val groups = when (d.type) {
             DeviceType.SWITCH -> listOf(listOf(GaKey.SWITCH_STATUS, GaKey.SWITCH))
             DeviceType.DIMMER -> listOf(listOf(GaKey.SWITCH_STATUS, GaKey.SWITCH), listOf(GaKey.VALUE_STATUS))
-            DeviceType.BLIND -> listOf(listOf(GaKey.VALUE_STATUS))
+            DeviceType.BLIND -> listOf(listOf(GaKey.VALUE_STATUS), listOf(GaKey.UPPER_STATUS), listOf(GaKey.LOWER_STATUS))
             DeviceType.THERMOSTAT -> listOf(listOf(GaKey.ACTUAL), listOf(GaKey.SETPOINT_STATUS, GaKey.SETPOINT))
             DeviceType.VALUE -> listOf(listOf(GaKey.STATUS))
             DeviceType.SCENE -> emptyList()

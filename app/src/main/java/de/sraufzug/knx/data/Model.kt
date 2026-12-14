@@ -25,6 +25,8 @@ object GaKey {
     const val SETPOINT_STATUS = "setpointStatus"
     const val SCENE = "scene"
     const val STATUS = "status"
+    const val UPPER_STATUS = "upperStatus"
+    const val LOWER_STATUS = "lowerStatus"
     /** Zusätzliche Adressen, auf die das Licht hört (z. B. Zentral „Alles aus“), mehrere mit Komma. */
     const val CENTRAL = "central"
 }
@@ -59,6 +61,8 @@ fun fieldsFor(type: DeviceType): List<GaField> = when (type) {
         GaField(GaKey.STOP, "Stopp/Lamelle (DPT 1.007)", false),
         GaField(GaKey.VALUE, "Position setzen (DPT 5.001, optional)", false),
         GaField(GaKey.VALUE_STATUS, "Status Position (optional)", false),
+        GaField(GaKey.UPPER_STATUS, "Status obere Endlage (DPT 1, optional)", false),
+        GaField(GaKey.LOWER_STATUS, "Status untere Endlage (DPT 1, optional)", false),
     )
     DeviceType.THERMOSTAT -> listOf(
         GaField(GaKey.ACTUAL, "Ist-Temperatur (DPT 9.001)", true),

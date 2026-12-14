@@ -62,9 +62,15 @@ enum class Category(
                 if (on == 0) "Alle aus" else "$on von ${devices.size} an"
             }
             BLIND -> {
-                val positions = devices.mapNotNull { it.level(v) }
-                if (positions.isNotEmpty()) "Ø ${positions.average().roundToInt()} % zu"
-                else if (devices.size == 1) "1 Jalousie" else "${devices.size} Jalousien"
+                val states = devices.mapNotNull { it.blindState(v) }
+                val down = states.count { it != BlindState.UP }
+                when {
+                    states.isEmpty() -> if (devices.size == 1) "1 Jalousie" else "${devices.size} Jalousien"
+                    devices.size == 1 -> devices.first().statusText(v)
+                    down == 0 -> "Alle oben"
+                    states.size == devices.size && states.all { it == BlindState.DOWN } -> "Alle unten"
+                    else -> "$down von ${devices.size} unten"
+                }
             }
             CLIMATE -> devices.firstNotNullOfOrNull { it.actualTemp(v) }
                 ?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C"

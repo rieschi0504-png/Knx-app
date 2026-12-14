@@ -32,10 +32,33 @@ fun Device.actualTemp(v: Values): Double? = Dpt.decodeFloat2(read(v, GaKey.ACTUA
 
 fun Device.setpoint(v: Values): Double? = Dpt.decodeFloat2(read(v, GaKey.SETPOINT_STATUS, GaKey.SETPOINT))
 
+enum class BlindState { UP, DOWN, PARTLY }
+
+/**
+ * Zustand einer Jalousie. Reihenfolge: Positions-Rückmeldung → Endlagen-Rückmeldung
+ * → letzter Auf/Ab-Befehl (vom Taster oder aus der App).
+ */
+fun Device.blindState(v: Values): BlindState? {
+    level(v)?.let { pos ->
+        return when {
+            pos <= 2f -> BlindState.UP
+            pos >= 98f -> BlindState.DOWN
+            else -> BlindState.PARTLY
+        }
+    }
+    if (Dpt.decodeBool(read(v, GaKey.LOWER_STATUS)) == true) return BlindState.DOWN
+    if (Dpt.decodeBool(read(v, GaKey.UPPER_STATUS)) == true) return BlindState.UP
+    return when (Dpt.decodeBool(read(v, GaKey.UP_DOWN))) {
+        true -> BlindState.DOWN
+        false -> BlindState.UP
+        null -> null
+    }
+}
+
 fun Device.isActive(v: Values): Boolean = when (type) {
     DeviceType.SWITCH -> isOn(v) == true
     DeviceType.DIMMER -> isOn(v) ?: ((level(v) ?: 0f) > 0.5f)
-    DeviceType.BLIND -> (level(v) ?: 0f) > 0.5f
+    DeviceType.BLIND -> blindState(v).let { it == BlindState.DOWN || it == BlindState.PARTLY }
     DeviceType.VALUE -> valueDpt == "1" && Dpt.decodeBool(read(v, GaKey.STATUS)) == true
     DeviceType.THERMOSTAT, DeviceType.SCENE -> false
 }
@@ -51,7 +74,12 @@ fun Device.statusText(v: Values): String = when (type) {
         val on = isOn(v) ?: (l != null && l > 0.5f)
         if (!on) "Aus" else if (l != null) "Ein · ${l.roundToInt()} %" else "Ein"
     }
-    DeviceType.BLIND -> level(v)?.let { "Geschlossen ${it.roundToInt()} %" } ?: "Tippen zum Steuern"
+    DeviceType.BLIND -> when (blindState(v)) {
+        BlindState.UP -> "Oben"
+        BlindState.DOWN -> "Unten"
+        BlindState.PARTLY -> "${level(v)?.roundToInt() ?: "–"} % zu"
+        null -> "Status unbekannt"
+    }
     DeviceType.THERMOSTAT -> {
         val ist = actualTemp(v)?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C"
         val soll = setpoint(v)?.let { " · Soll ${Dpt.oneDecimal(it)} °C" } ?: ""
