@@ -1,0 +1,87 @@
+package de.sraufzug.knx.data
+
+import de.sraufzug.knx.knx.GroupAddress
+import java.util.UUID
+
+enum class DeviceType(val label: String) {
+    SWITCH("Schalter / Licht"),
+    DIMMER("Dimmer"),
+    BLIND("Rollladen / Jalousie"),
+    THERMOSTAT("Heizung / Thermostat"),
+    SCENE("Szene"),
+    VALUE("Statusanzeige"),
+}
+
+/** Schlüssel für die Gruppenadressen eines Geräts. */
+object GaKey {
+    const val SWITCH = "switch"
+    const val SWITCH_STATUS = "switchStatus"
+    const val VALUE = "value"
+    const val VALUE_STATUS = "valueStatus"
+    const val UP_DOWN = "upDown"
+    const val STOP = "stop"
+    const val ACTUAL = "actual"
+    const val SETPOINT = "setpoint"
+    const val SETPOINT_STATUS = "setpointStatus"
+    const val SCENE = "scene"
+    const val STATUS = "status"
+}
+
+data class GaField(val key: String, val label: String, val required: Boolean)
+
+fun fieldsFor(type: DeviceType): List<GaField> = when (type) {
+    DeviceType.SWITCH -> listOf(
+        GaField(GaKey.SWITCH, "Schalten (DPT 1.001)", true),
+        GaField(GaKey.SWITCH_STATUS, "Status Ein/Aus (optional)", false),
+    )
+    DeviceType.DIMMER -> listOf(
+        GaField(GaKey.SWITCH, "Schalten (DPT 1.001)", true),
+        GaField(GaKey.SWITCH_STATUS, "Status Ein/Aus (optional)", false),
+        GaField(GaKey.VALUE, "Helligkeit setzen (DPT 5.001)", true),
+        GaField(GaKey.VALUE_STATUS, "Status Helligkeit (optional)", false),
+    )
+    DeviceType.BLIND -> listOf(
+        GaField(GaKey.UP_DOWN, "Auf/Ab (DPT 1.008)", true),
+        GaField(GaKey.STOP, "Stopp/Lamelle (DPT 1.007)", false),
+        GaField(GaKey.VALUE, "Position setzen (DPT 5.001, optional)", false),
+        GaField(GaKey.VALUE_STATUS, "Status Position (optional)", false),
+    )
+    DeviceType.THERMOSTAT -> listOf(
+        GaField(GaKey.ACTUAL, "Ist-Temperatur (DPT 9.001)", true),
+        GaField(GaKey.SETPOINT, "Sollwert setzen (DPT 9.001, optional)", false),
+        GaField(GaKey.SETPOINT_STATUS, "Status Sollwert (optional)", false),
+    )
+    DeviceType.SCENE -> listOf(
+        GaField(GaKey.SCENE, "Szene (DPT 17.001)", true),
+    )
+    DeviceType.VALUE -> listOf(
+        GaField(GaKey.STATUS, "Status-Adresse", true),
+    )
+}
+
+data class Device(
+    val id: String = newId(),
+    val name: String = "",
+    val type: DeviceType = DeviceType.SWITCH,
+    val ga: Map<String, String> = emptyMap(),
+    val sceneNumber: Int = 1,
+    val valueDpt: String = "9",
+    val unit: String = "",
+) {
+    fun gaOf(key: String): Int? = ga[key]?.takeIf { it.isNotBlank() }?.let { GroupAddress.parse(it) }
+}
+
+data class Room(
+    val id: String = newId(),
+    val name: String,
+    val devices: List<Device> = emptyList(),
+)
+
+data class AppConfig(
+    val host: String = "",
+    val port: Int = 3671,
+    val natMode: Boolean = false,
+    val rooms: List<Room> = emptyList(),
+)
+
+fun newId(): String = UUID.randomUUID().toString()

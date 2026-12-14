@@ -1,0 +1,416 @@
+package de.sraufzug.knx.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.sraufzug.knx.AppViewModel
+import de.sraufzug.knx.data.AppConfig
+import de.sraufzug.knx.data.Device
+import de.sraufzug.knx.data.DeviceType
+import de.sraufzug.knx.knx.ConnectionState
+
+private data class RoomEdit(val roomId: String?, val name: String)
+private data class DeviceEdit(val roomId: String, val device: Device, val isNew: Boolean)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KnxApp(vm: AppViewModel) {
+    val config by vm.config.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val values by vm.values.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var editMode by rememberSaveable { mutableStateOf(false) }
+    var roomIndex by rememberSaveable { mutableIntStateOf(0) }
+    var controlDeviceId by remember { mutableStateOf<String?>(null) }
+    var deviceEdit by remember { mutableStateOf<DeviceEdit?>(null) }
+    var roomEdit by remember { mutableStateOf<RoomEdit?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(message) {
+        val m = message
+        if (m != null) {
+            snackbar.showSnackbar(m)
+            vm.clearMessage()
+        }
+    }
+
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        SettingsScreen(vm = vm, config = config, connection = connection, onBack = { showSettings = false })
+        return
+    }
+
+    BackHandler(enabled = editMode) { editMode = false }
+
+    val rooms = config.rooms
+    val index = if (rooms.isEmpty()) 0 else roomIndex.coerceIn(0, rooms.size - 1)
+    val room = rooms.getOrNull(index)
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("KNX Zuhause", fontWeight = FontWeight.Bold)
+                        ConnectionLabel(connection)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { editMode = !editMode }) {
+                        Icon(
+                            if (editMode) Icons.Filled.Check else Icons.Filled.Edit,
+                            contentDescription = if (editMode) "Bearbeiten beenden" else "Bearbeiten",
+                            tint = if (editMode) Amber else LocalContentColor.current,
+                        )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Einstellungen")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            ConnectionBanner(config, connection, onOpenSettings = { showSettings = true }, onRetry = vm::reconnect)
+
+            if (rooms.isEmpty()) {
+                EmptyHint(
+                    text = "Noch keine Räume angelegt.",
+                    button = "Raum anlegen",
+                    onClick = { roomEdit = RoomEdit(null, "") },
+                )
+                return@Column
+            }
+
+            ScrollableTabRow(
+                selectedTabIndex = index,
+                edgePadding = 12.dp,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = Amber,
+            ) {
+                rooms.forEachIndexed { i, r ->
+                    Tab(
+                        selected = i == index,
+                        onClick = {
+                            if (editMode && i == index) roomEdit = RoomEdit(r.id, r.name) else roomIndex = i
+                        },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.name, maxLines = 1)
+                                if (editMode && i == index) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (editMode) {
+                    Tab(
+                        selected = false,
+                        onClick = { roomEdit = RoomEdit(null, "") },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = "Raum hinzufügen") },
+                    )
+                }
+            }
+
+            if (room != null) {
+                if (room.devices.isEmpty() && !editMode) {
+                    EmptyHint(
+                        text = "In „${room.name}“ sind noch keine Geräte.",
+                        button = "Gerät hinzufügen",
+                        onClick = {
+                            editMode = true
+                            deviceEdit = DeviceEdit(room.id, Device(), isNew = true)
+                        },
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 150.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(room.devices, key = { it.id }) { device ->
+                            DeviceTile(
+                                device = device,
+                                values = values,
+                                editMode = editMode,
+                                onClick = {
+                                    if (editMode) {
+                                        deviceEdit = DeviceEdit(room.id, device, isNew = false)
+                                    } else {
+                                        when (device.type) {
+                                            DeviceType.SWITCH, DeviceType.DIMMER ->
+                                                vm.toggle(device, device.isActive(values))
+                                            DeviceType.SCENE -> vm.triggerScene(device)
+                                            DeviceType.VALUE -> Unit
+                                            DeviceType.BLIND, DeviceType.THERMOSTAT -> controlDeviceId = device.id
+                                        }
+                                    }
+                                },
+                                onLongClick = {
+                                    if (editMode) {
+                                        deviceEdit = DeviceEdit(room.id, device, isNew = false)
+                                    } else if (device.type != DeviceType.VALUE && device.type != DeviceType.SCENE) {
+                                        controlDeviceId = device.id
+                                    }
+                                },
+                                onMove = { delta -> vm.moveDevice(room.id, device.id, delta) },
+                            )
+                        }
+                        if (editMode) {
+                            item(key = "add") {
+                                AddTile { deviceEdit = DeviceEdit(room.id, Device(), isNew = true) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Steuer-Fenster (unten)
+    val controlled = controlDeviceId?.let { id -> rooms.flatMap { it.devices }.firstOrNull { it.id == id } }
+    if (controlled != null) {
+        ControlSheet(device = controlled, values = values, vm = vm, onDismiss = { controlDeviceId = null })
+    }
+
+    deviceEdit?.let { edit ->
+        DeviceEditor(
+            initial = edit.device,
+            isNew = edit.isNew,
+            onSave = { vm.upsertDevice(edit.roomId, it); deviceEdit = null },
+            onDelete = { vm.deleteDevice(edit.roomId, edit.device.id); deviceEdit = null },
+            onDismiss = { deviceEdit = null },
+        )
+    }
+
+    roomEdit?.let { edit ->
+        RoomDialog(
+            initialName = edit.name,
+            isNew = edit.roomId == null,
+            onSave = { name ->
+                if (edit.roomId == null) {
+                    vm.addRoom(name)
+                    roomIndex = rooms.size
+                } else {
+                    vm.renameRoom(edit.roomId, name)
+                }
+                roomEdit = null
+            },
+            onDelete = {
+                edit.roomId?.let { vm.deleteRoom(it) }
+                roomIndex = 0
+                roomEdit = null
+            },
+            onMove = { delta ->
+                edit.roomId?.let { vm.moveRoom(it, delta) }
+                roomIndex = (index + delta).coerceIn(0, (rooms.size - 1).coerceAtLeast(0))
+            },
+            onDismiss = { roomEdit = null },
+        )
+    }
+}
+
+@Composable
+private fun ConnectionLabel(state: ConnectionState) {
+    val (color, text) = when (state) {
+        is ConnectionState.Connected -> OnlineGreen to "Verbunden (${state.individualAddress})"
+        ConnectionState.Connecting -> Amber to "Verbinde …"
+        is ConnectionState.Failed -> OfflineRed to "Keine Verbindung"
+        ConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant to "Getrennt"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ConnectionBanner(
+    config: AppConfig,
+    state: ConnectionState,
+    onOpenSettings: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val text: String
+    val action: String
+    val onAction: () -> Unit
+    when {
+        config.host.isBlank() -> {
+            text = "Trage zuerst die IP-Adresse deiner KNX-Schnittstelle ein."
+            action = "Einstellungen"
+            onAction = onOpenSettings
+        }
+        state is ConnectionState.Failed -> {
+            text = state.message
+            action = "Neu verbinden"
+            onAction = onRetry
+        }
+        else -> return
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2424)),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.WifiOff, contentDescription = null, tint = OfflineRed)
+            Spacer(Modifier.width(12.dp))
+            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHint(text: String, button: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onClick) { Text(button) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceTile(
+    device: Device,
+    values: Values,
+    editMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMove: (Int) -> Unit,
+) {
+    val active = device.isActive(values)
+    val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val shape = RoundedCornerShape(22.dp)
+    Card(
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = container),
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1.1f)
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Amber.copy(alpha = 0.25f) else Color(0x22FFFFFF)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        iconFor(device.type),
+                        contentDescription = null,
+                        tint = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (editMode) {
+                    Column {
+                        SmallIcon(Icons.Filled.KeyboardArrowLeft, "Nach vorne") { onMove(-1) }
+                        SmallIcon(Icons.Filled.KeyboardArrowRight, "Nach hinten") { onMove(1) }
+                    }
+                }
+            }
+            Column {
+                Text(
+                    device.name.ifBlank { "Ohne Namen" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    device.statusText(values),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+        Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun AddTile(onClick: () -> Unit) {
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1.1f),
+    ) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = null, tint = Amber, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(6.dp))
+            Text("Gerät hinzufügen", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Haus -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFB300"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M32,54 L54,35 L76,54 L76,76 L32,76 Z" />
+    <!-- Glühbirne -->
+    <path
+        android:fillColor="#FFFFB300"
+        android:pathData="M54,46 C59,46 62,50 62,54 C62,57 60,59 58.5,60.5 L58.5,64 L49.5,64 L49.5,60.5 C48,59 46,57 46,54 C46,50 49,46 54,46 Z" />
+    <path
+        android:fillColor="#FFFFB300"
+        android:pathData="M50,66 L58,66 L58,69 L50,69 Z" />
+</vector>
