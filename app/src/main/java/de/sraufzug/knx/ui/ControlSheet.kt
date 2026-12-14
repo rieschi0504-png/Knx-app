@@ -1,6 +1,8 @@
 package de.sraufzug.knx.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -24,7 +26,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -32,8 +34,14 @@ fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: ()
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(device.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(device.statusText(values), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                Text(device.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    device.statusText(values),
+                    color = if (device.isActive(values)) Amber else Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             when (device.type) {
                 DeviceType.SWITCH -> OnOffButtons(onOn = { vm.switch(device, true) }, onOff = { vm.switch(device, false) })
                 DeviceType.DIMMER -> {
@@ -73,8 +81,19 @@ fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: ()
 @Composable
 private fun OnOffButtons(onOn: () -> Unit, onOff: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(onClick = onOn, modifier = Modifier.weight(1f).height(56.dp)) { Text("Ein") }
-        FilledTonalButton(onClick = onOff, modifier = Modifier.weight(1f).height(56.dp)) { Text("Aus") }
+        Button(
+            onClick = onOn,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Night),
+            modifier = Modifier.weight(1f).height(56.dp),
+        ) { Text("Ein", style = MaterialTheme.typography.titleMedium) }
+        OutlinedButton(
+            onClick = onOff,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, PanelBorder),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextBright),
+            modifier = Modifier.weight(1f).height(56.dp),
+        ) { Text("Aus", style = MaterialTheme.typography.titleMedium) }
     }
 }
 
@@ -85,7 +104,13 @@ private fun BigButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.height(72.dp)) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.45f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
+        modifier = modifier.height(76.dp),
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null)
             Text(label)
@@ -119,26 +144,39 @@ private fun ThermostatControl(device: Device, values: Values, vm: AppViewModel) 
     val actual = device.actualTemp(values)
     val target = device.setpoint(values)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("Ist-Temperatur", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("IST-TEMPERATUR", color = Muted, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
         Text(
             actual?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C",
-            fontSize = 44.sp,
-            fontWeight = FontWeight.Light,
+            fontSize = 48.sp,
+            fontFamily = Grotesk,
+            fontWeight = FontWeight.SemiBold,
         )
         if (device.gaOf(GaKey.SETPOINT) != null) {
             Spacer(Modifier.height(16.dp))
-            Text("Sollwert", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("SOLLWERT", color = Muted, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val base = target ?: 21.0
-                FilledTonalIconButton(onClick = { vm.setSetpoint(device, base - 0.5) }, modifier = Modifier.size(56.dp)) {
+                OutlinedIconButton(
+                    onClick = { vm.setSetpoint(device, base - 0.5) },
+                    border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
+                    colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = Cyan),
+                    modifier = Modifier.size(56.dp),
+                ) {
                     Icon(Icons.Filled.Remove, contentDescription = "Kälter")
                 }
                 Text(
                     target?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C",
-                    fontSize = 28.sp,
+                    fontSize = 36.sp,
+                    fontFamily = Grotesk,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
-                FilledTonalIconButton(onClick = { vm.setSetpoint(device, base + 0.5) }, modifier = Modifier.size(56.dp)) {
+                OutlinedIconButton(
+                    onClick = { vm.setSetpoint(device, base + 0.5) },
+                    border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
+                    colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = Cyan),
+                    modifier = Modifier.size(56.dp),
+                ) {
                     Icon(Icons.Filled.Add, contentDescription = "Wärmer")
                 }
             }

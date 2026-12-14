@@ -127,11 +127,11 @@ private fun rememberWidgetData(context: Context, appWidgetId: Int): WidgetData {
 
 private class WidgetColors(val bg: Color, val row: Color, val button: Color, val text: Color, val sub: Color)
 
-private val WidgetAmber = Color(0xFFFFB300)
+private val WidgetAmber = Color(0xFFFFB547)
 private val WidgetRed = Color(0xFFE57373)
 
 private fun colorsFor(style: WidgetStyle?): WidgetColors = when (style ?: WidgetStyle.DARK) {
-    WidgetStyle.DARK -> WidgetColors(Color(0xF0161616), Color(0xFF242424), Color(0xFF333333), Color.White, Color(0xFFBDBDBD))
+    WidgetStyle.DARK -> WidgetColors(Color(0xF00E1422), Color(0xFF151D2E), Color(0xFF1C2436), Color(0xFFE8EEF8), Color(0xFF8A9BB8))
     WidgetStyle.TRANSPARENT -> WidgetColors(Color(0x66000000), Color(0x33FFFFFF), Color(0x44FFFFFF), Color.White, Color(0xFFE0E0E0))
     WidgetStyle.LIGHT -> WidgetColors(Color(0xFFF5F5F5), Color(0xFFFFFFFF), Color(0xFFE4E4E4), Color(0xFF1A1A1A), Color(0xFF666666))
 }

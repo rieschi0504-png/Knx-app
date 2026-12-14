@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -102,7 +107,12 @@ fun KnxApp(vm: AppViewModel) {
                         },
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(openRoom?.name ?: "KNX Zuhause", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                openRoom?.name ?: "KNX Zuhause",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
                             if (openRoom != null && editMode) {
                                 Spacer(Modifier.width(6.dp))
                                 Icon(Icons.Filled.Edit, contentDescription = "Raum bearbeiten", modifier = Modifier.size(16.dp))
@@ -113,22 +123,32 @@ fun KnxApp(vm: AppViewModel) {
                 },
                 navigationIcon = {
                     if (openRoom != null) {
-                        IconButton(onClick = { roomOpen = false }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zur Raumübersicht")
+                        Row {
+                            Spacer(Modifier.width(8.dp))
+                            GlassIconButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                description = "Zur Raumübersicht",
+                                onClick = { roomOpen = false },
+                            )
+                            Spacer(Modifier.width(4.dp))
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { editMode = !editMode }) {
-                        Icon(
-                            if (editMode) Icons.Filled.Check else Icons.Filled.Edit,
-                            contentDescription = if (editMode) "Bearbeiten beenden" else "Bearbeiten",
-                            tint = if (editMode) Amber else LocalContentColor.current,
-                        )
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Einstellungen")
-                    }
+                    GlassIconButton(
+                        icon = if (editMode) Icons.Filled.Check else Icons.Filled.Edit,
+                        description = if (editMode) "Bearbeiten beenden" else "Bearbeiten",
+                        tint = if (editMode) Cyan else TextBright,
+                        highlighted = editMode,
+                        onClick = { editMode = !editMode },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    GlassIconButton(
+                        icon = Icons.Filled.Settings,
+                        description = "Einstellungen",
+                        onClick = { showSettings = true },
+                    )
+                    Spacer(Modifier.width(8.dp))
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -221,7 +241,7 @@ fun KnxApp(vm: AppViewModel) {
                                         .height(CATEGORY_TILE_HEIGHT),
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.Add, contentDescription = "Kachel hinzufügen", tint = Amber)
+                                        Icon(Icons.Filled.Add, contentDescription = "Kachel hinzufügen", tint = Cyan)
                                     }
                                 }
                             }
@@ -459,14 +479,16 @@ private fun DeviceTile(
     onMove: (Int) -> Unit,
 ) {
     val active = device.isActive(values)
-    val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val container = if (active) AmberPanel else Panel
     val shape = RoundedCornerShape(22.dp)
     Card(
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = container),
+        border = BorderStroke(1.dp, if (active) AmberBorder else PanelBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1.1f)
+            .aspectRatio(1.05f)
+            .glow(active, shape)
             .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
@@ -480,18 +502,28 @@ private fun DeviceTile(
                 Box(
                     Modifier
                         .size(44.dp)
+                        .glow(active, CircleShape, radius = 14.dp)
                         .clip(CircleShape)
-                        .background(if (active) Amber.copy(alpha = 0.25f) else Color(0x22FFFFFF)),
+                        .background(if (active) Amber.copy(alpha = 0.16f) else Cyan.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         iconFor(device.type),
                         contentDescription = null,
-                        tint = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
+                        tint = if (active) Amber else Muted,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                if (!editMode) {
+                    when (device.type) {
+                        DeviceType.SWITCH -> SwitchPill(active)
+                        DeviceType.DIMMER -> device.level(values)?.takeIf { active }?.let {
+                            Text("${it.roundToInt()} %", style = MaterialTheme.typography.titleMedium, color = Amber)
+                        } ?: SwitchPill(active)
+                        else -> Unit
+                    }
+                }
                 if (editMode) {
                     Column {
                         SmallIcon(Icons.Filled.KeyboardArrowLeft, "Nach vorne") { onMove(-1) }
@@ -509,11 +541,14 @@ private fun DeviceTile(
                 )
                 Text(
                     device.statusText(values),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) Amber else Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (device.type == DeviceType.DIMMER && active) {
+                    device.level(values)?.let { LevelBar(it / 100f) }
+                }
             }
         }
     }
@@ -531,6 +566,8 @@ private fun AddTile(label: String, onClick: () -> Unit) {
     OutlinedCard(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.4f)),
+        colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1.1f),
@@ -540,7 +577,7 @@ private fun AddTile(label: String, onClick: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = Amber, modifier = Modifier.size(36.dp))
+            Icon(Icons.Filled.Add, contentDescription = null, tint = Cyan, modifier = Modifier.size(32.dp))
             Spacer(Modifier.height(6.dp))
             Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
@@ -560,13 +597,19 @@ private fun CategoryTile(
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val shape = RoundedCornerShape(20.dp)
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = container),
-        border = if (selected) BorderStroke(2.dp, Amber) else null,
-        modifier = modifier.height(CATEGORY_TILE_HEIGHT),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = if (selected) PanelHigh else Panel),
+        border = when {
+            selected -> BorderStroke(1.5.dp, Cyan)
+            active -> BorderStroke(1.dp, AmberBorder)
+            else -> BorderStroke(1.dp, PanelBorder)
+        },
+        modifier = modifier
+            .height(CATEGORY_TILE_HEIGHT)
+            .glow(selected, shape, color = Cyan),
     ) {
         Column(
             Modifier
@@ -578,8 +621,8 @@ private fun CategoryTile(
                 Icon(
                     category.icon,
                     contentDescription = null,
-                    tint = if (active || selected) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(30.dp),
+                    tint = if (active) Amber else if (selected) Cyan else Muted,
+                    modifier = Modifier.size(28.dp),
                 )
                 Spacer(Modifier.weight(1f))
                 if (editMode) {
@@ -631,10 +674,11 @@ private fun CategoryHeader(
         )
         if (hasDevices) {
             when (category) {
-                Category.LIGHT -> TextButton(onClick = onAllOff) { Text("Alle aus") }
+                Category.LIGHT -> PillButton("Alle aus", Amber, onAllOff)
                 Category.BLIND -> {
-                    TextButton(onClick = onAllUp) { Text("Alle auf") }
-                    TextButton(onClick = onAllDown) { Text("Alle ab") }
+                    PillButton("Alle auf", Cyan, onAllUp)
+                    Spacer(Modifier.width(8.dp))
+                    PillButton("Alle ab", Cyan, onAllDown)
                 }
                 Category.CLIMATE, Category.MORE -> Unit
             }
@@ -660,6 +704,17 @@ private fun RoomOverview(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        item(key = "stats", span = { GridItemSpan(maxLineSpan) }) { HomeStats(rooms, values) }
+        item(key = "rooms-heading", span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
+                Text("Räume", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(
+                    if (rooms.size == 1) "1 Raum" else "${rooms.size} Räume",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+        }
         itemsIndexed(rooms, key = { _, r -> r.id }) { i, room ->
             RoomCard(
                 room = room,
@@ -683,12 +738,12 @@ private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () 
     Card(
         onClick = onClick,
         shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        ),
+        colors = CardDefaults.cardColors(containerColor = if (active) AmberPanel else Panel),
+        border = BorderStroke(1.dp, if (active) AmberBorder else PanelBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1.1f),
+            .aspectRatio(1.15f)
+            .glow(active, shape),
     ) {
         Column(
             Modifier
@@ -699,20 +754,24 @@ private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () 
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(if (active) Amber.copy(alpha = 0.25f) else Color(0x22FFFFFF)),
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) Amber.copy(alpha = 0.14f) else Cyan.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         roomIcon(room.name),
                         contentDescription = null,
-                        tint = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
+                        tint = if (active) Amber else Muted,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                if (editMode) Icon(Icons.Filled.Edit, contentDescription = "Raum bearbeiten", modifier = Modifier.size(18.dp))
+                if (editMode) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Raum bearbeiten", modifier = Modifier.size(18.dp), tint = Cyan)
+                } else if (lightsOn > 0) {
+                    Text("● $lightsOn an", style = MaterialTheme.typography.labelMedium, color = Amber)
+                }
             }
             Column {
                 Text(
@@ -724,8 +783,8 @@ private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () 
                 )
                 Text(
                     roomSummary(room, values),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) AmberMuted else Muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -764,5 +823,113 @@ private fun roomIcon(name: String): androidx.compose.ui.graphics.vector.ImageVec
         "garten" in n || "terrasse" in n || "balkon" in n -> Icons.Filled.LocalFlorist
         "garage" in n || "carport" in n -> Icons.Filled.DirectionsCar
         else -> Icons.Filled.Home
+    }
+}
+
+// ---------------------------------------------------------------- Futuristic-Bausteine
+
+/** Leichtes farbiges Leuchten um aktive Elemente (ab Android 9 farbig). */
+fun Modifier.glow(on: Boolean, shape: Shape, color: Color = Amber, radius: Dp = 18.dp): Modifier =
+    if (on) this.shadow(radius, shape, clip = false, ambientColor = color, spotColor = color) else this
+
+@Composable
+private fun GlassIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    tint: Color = TextBright,
+    highlighted: Boolean = false,
+) {
+    OutlinedIconButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (highlighted) Cyan else PanelBorder),
+        colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = Panel, contentColor = tint),
+        modifier = Modifier.size(44.dp),
+    ) {
+        Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun PillButton(label: String, color: Color, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.height(36.dp),
+    ) { Text(label, style = MaterialTheme.typography.labelLarge) }
+}
+
+@Composable
+private fun SwitchPill(on: Boolean) {
+    Box(
+        Modifier
+            .size(width = 40.dp, height = 22.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (on) Amber else Color(0xFF1C2436))
+            .padding(3.dp),
+        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(if (on) AmberPanel else Muted),
+        )
+    }
+}
+
+@Composable
+private fun LevelBar(fraction: Float) {
+    Box(
+        Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Amber.copy(alpha = 0.18f)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Amber),
+        )
+    }
+}
+
+/** Kennzahlen oben auf der Startseite. */
+@Composable
+private fun HomeStats(rooms: List<Room>, values: Values) {
+    val devices = rooms.flatMap { it.devices }
+    val lightsOn = Category.LIGHT.devicesIn(devices).count { it.isActive(values) }
+    val temps = Category.CLIMATE.devicesIn(devices).mapNotNull { it.actualTemp(values) }
+    val blinds = Category.BLIND.devicesIn(devices)
+    val blindsDown = blinds.count { it.blindState(values).let { s -> s == BlindState.DOWN || s == BlindState.PARTLY } }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatCard("$lightsOn", if (lightsOn == 1) "Licht an" else "Lichter an", lightsOn > 0, Modifier.weight(1f))
+        StatCard(
+            if (temps.isEmpty()) "–" else "${Dpt.oneDecimal(temps.average())}°",
+            "Ø Temperatur", false, Modifier.weight(1f),
+        )
+        StatCard(if (blinds.isEmpty()) "–" else "$blindsDown/${blinds.size}", "Jalousien unten", false, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatCard(value: String, label: String, warm: Boolean, modifier: Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (warm) AmberPanel else Panel)
+            .border(1.dp, if (warm) AmberBorder else PanelBorder, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+    ) {
+        Text(value, style = MaterialTheme.typography.titleLarge, color = if (warm) Amber else TextBright, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (warm) AmberMuted else Muted, maxLines = 1)
     }
 }
