@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -12,6 +13,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +35,8 @@ import de.sraufzug.knx.AppViewModel
 import de.sraufzug.knx.data.AppConfig
 import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
+import de.sraufzug.knx.data.Room
+import de.sraufzug.knx.knx.Dpt
 import de.sraufzug.knx.knx.ConnectionState
 
 private data class TileEdit(val roomId: String, val category: Category, val title: String, val deviceCount: Int)
@@ -54,6 +59,7 @@ fun KnxApp(vm: AppViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var editMode by rememberSaveable { mutableStateOf(false) }
     var roomIndex by rememberSaveable { mutableIntStateOf(0) }
+    var roomOpen by rememberSaveable { mutableStateOf(false) }
     var controlDeviceId by remember { mutableStateOf<String?>(null) }
     var deviceEdit by remember { mutableStateOf<DeviceEdit?>(null) }
     var roomEdit by remember { mutableStateOf<RoomEdit?>(null) }
@@ -75,19 +81,41 @@ fun KnxApp(vm: AppViewModel) {
         return
     }
 
-    BackHandler(enabled = editMode) { editMode = false }
-
     val rooms = config.rooms
     val index = if (rooms.isEmpty()) 0 else roomIndex.coerceIn(0, rooms.size - 1)
+    val openRoom = if (roomOpen) rooms.getOrNull(index) else null
+
+    // Zurück: erst Bearbeiten beenden, dann Raum schließen
+    BackHandler(enabled = openRoom != null) { roomOpen = false }
+    BackHandler(enabled = editMode) { editMode = false }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("KNX Zuhause", fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = if (openRoom != null && editMode) {
+                            Modifier.clickable { roomEdit = RoomEdit(openRoom.id, openRoom.name) }
+                        } else {
+                            Modifier
+                        },
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(openRoom?.name ?: "KNX Zuhause", fontWeight = FontWeight.Bold, maxLines = 1)
+                            if (openRoom != null && editMode) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.Filled.Edit, contentDescription = "Raum bearbeiten", modifier = Modifier.size(16.dp))
+                            }
+                        }
                         ConnectionLabel(connection)
+                    }
+                },
+                navigationIcon = {
+                    if (openRoom != null) {
+                        IconButton(onClick = { roomOpen = false }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zur Raumübersicht")
+                        }
                     }
                 },
                 actions = {
@@ -122,40 +150,19 @@ fun KnxApp(vm: AppViewModel) {
                 return@Column
             }
 
-            ScrollableTabRow(
-                selectedTabIndex = index,
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = Amber,
-            ) {
-                rooms.forEachIndexed { i, r ->
-                    Tab(
-                        selected = i == index,
-                        onClick = {
-                            if (editMode && i == index) roomEdit = RoomEdit(r.id, r.name) else roomIndex = i
-                        },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(r.name, maxLines = 1)
-                                if (editMode && i == index) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                                }
-                            }
-                        },
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (editMode) {
-                    Tab(
-                        selected = false,
-                        onClick = { roomEdit = RoomEdit(null, "") },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = "Raum hinzufügen") },
-                    )
-                }
+            if (openRoom == null) {
+                RoomOverview(
+                    rooms = rooms,
+                    values = values,
+                    editMode = editMode,
+                    onOpen = { i -> roomIndex = i; roomOpen = true },
+                    onEdit = { r -> roomEdit = RoomEdit(r.id, r.name) },
+                    onAdd = { roomEdit = RoomEdit(null, "") },
+                )
+                return@Column
             }
 
-            // Wischen nach links/rechts wechselt den Raum; die Reiter oben laufen mit
+            // Im geöffneten Raum: Wischen nach links/rechts wechselt zum nächsten Raum
             val pagerState = rememberPagerState(initialPage = index) { rooms.size }
             LaunchedEffect(pagerState.settledPage) {
                 if (pagerState.settledPage in rooms.indices) roomIndex = pagerState.settledPage
@@ -357,6 +364,7 @@ fun KnxApp(vm: AppViewModel) {
             onDelete = {
                 edit.roomId?.let { vm.deleteRoom(it) }
                 roomIndex = 0
+                roomOpen = false
                 roomEdit = null
             },
             onMove = { delta ->
@@ -631,5 +639,130 @@ private fun CategoryHeader(
                 Category.CLIMATE, Category.MORE -> Unit
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- Raumübersicht
+
+@Composable
+private fun RoomOverview(
+    rooms: List<Room>,
+    values: Values,
+    editMode: Boolean,
+    onOpen: (Int) -> Unit,
+    onEdit: (Room) -> Unit,
+    onAdd: () -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 150.dp),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        itemsIndexed(rooms, key = { _, r -> r.id }) { i, room ->
+            RoomCard(
+                room = room,
+                values = values,
+                editMode = editMode,
+                onClick = { if (editMode) onEdit(room) else onOpen(i) },
+            )
+        }
+        if (editMode) {
+            item(key = "add-room") { AddTile("Raum hinzufügen", onClick = onAdd) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () -> Unit) {
+    val lightsOn = Category.LIGHT.devicesIn(room.devices).count { it.isActive(values) }
+    val active = lightsOn > 0
+    val shape = RoundedCornerShape(22.dp)
+    Card(
+        onClick = onClick,
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1.1f),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Amber.copy(alpha = 0.25f) else Color(0x22FFFFFF)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        roomIcon(room.name),
+                        contentDescription = null,
+                        tint = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (editMode) Icon(Icons.Filled.Edit, contentDescription = "Raum bearbeiten", modifier = Modifier.size(18.dp))
+            }
+            Column {
+                Text(
+                    room.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    roomSummary(room, values),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (active) Amber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun roomSummary(room: Room, values: Values): String {
+    val parts = mutableListOf<String>()
+    val lights = Category.LIGHT.devicesIn(room.devices)
+    if (lights.isNotEmpty()) {
+        val on = lights.count { it.isActive(values) }
+        parts += when (on) {
+            0 -> "Licht aus"
+            1 -> "1 Licht an"
+            else -> "$on Lichter an"
+        }
+    }
+    Category.CLIMATE.devicesIn(room.devices).firstNotNullOfOrNull { it.actualTemp(values) }
+        ?.let { parts += "${Dpt.oneDecimal(it)} °C" }
+    if (parts.isEmpty()) parts += if (room.devices.isEmpty()) "Keine Geräte" else "${room.devices.size} Geräte"
+    return parts.joinToString(" · ")
+}
+
+/** Passendes Symbol nach Raumname. */
+private fun roomIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val n = name.lowercase()
+    return when {
+        "küche" in n || "kueche" in n -> Icons.Filled.Kitchen
+        "bad" in n || "wc" in n || "dusche" in n -> Icons.Filled.Bathtub
+        "schlaf" in n -> Icons.Filled.Hotel
+        "kind" in n -> Icons.Filled.ChildCare
+        "wohn" in n -> Icons.Filled.Weekend
+        "büro" in n || "buero" in n || "arbeit" in n -> Icons.Filled.Computer
+        "garten" in n || "terrasse" in n || "balkon" in n -> Icons.Filled.LocalFlorist
+        "garage" in n || "carport" in n -> Icons.Filled.DirectionsCar
+        else -> Icons.Filled.Home
     }
 }
