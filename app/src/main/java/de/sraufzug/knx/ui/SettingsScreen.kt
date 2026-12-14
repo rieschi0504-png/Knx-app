@@ -12,12 +12,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.sraufzug.knx.AppViewModel
 import de.sraufzug.knx.data.AppConfig
 import de.sraufzug.knx.knx.ConnectionState
+import de.sraufzug.knx.knx.GroupAddress
+import de.sraufzug.knx.knx.TelegramKind
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +103,9 @@ fun SettingsScreen(vm: AppViewModel, config: AppConfig, connection: ConnectionSt
             Text(statusText, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            BusMonitor(vm)
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Heading("Konfiguration sichern")
             Text(
                 "Räume, Geräte und Gruppenadressen als Text exportieren (z. B. per Mail an dich selbst) " +
@@ -171,6 +181,45 @@ fun SettingsScreen(vm: AppViewModel, config: AppConfig, connection: ConnectionSt
         )
     }
 }
+
+/** Zeigt die zuletzt empfangenen Telegramme – zum Prüfen, ob Statusmeldungen ankommen. */
+@Composable
+private fun BusMonitor(vm: AppViewModel) {
+    val entries by vm.monitor.collectAsStateWithLifecycle()
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.GERMANY) }
+    Heading("Busmonitor")
+    Text(
+        "Zeigt, was die App vom KNX-Bus empfängt. Schalte ein Licht am Taster: Hier muss dann die " +
+            "Schalt- und die Status-Gruppenadresse erscheinen.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = { vm.refreshStatus() }, modifier = Modifier.weight(1f)) { Text("Status lesen") }
+        OutlinedButton(onClick = { vm.clearMonitor() }, modifier = Modifier.weight(1f)) { Text("Leeren") }
+    }
+    if (entries.isEmpty()) {
+        Text("Noch keine Telegramme empfangen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    entries.forEach { e ->
+        val t = e.telegram
+        val (kindText, valueText) = when (t.kind) {
+            TelegramKind.WRITE -> "Schreiben" to t.data.toHex()
+            TelegramKind.RESPONSE -> "Antwort" to t.data.toHex()
+            TelegramKind.READ -> "Lesen" to ""
+            TelegramKind.SECURE -> "Verschlüsselt" to "Data Secure"
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(timeFormat.format(Date(e.time)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(GroupAddress.format(t.ga), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(64.dp))
+            Text(kindText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(92.dp),
+                color = if (t.kind == TelegramKind.SECURE) OfflineRed else MaterialTheme.colorScheme.onSurface)
+            Text(valueText, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+private fun ByteArray.toHex(): String = joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
 
 @Composable
 private fun Heading(text: String) {

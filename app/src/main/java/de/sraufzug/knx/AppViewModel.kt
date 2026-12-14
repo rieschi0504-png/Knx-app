@@ -11,7 +11,10 @@ import de.sraufzug.knx.data.GaKey
 import de.sraufzug.knx.data.Room
 import de.sraufzug.knx.knx.ConnectionState
 import de.sraufzug.knx.knx.Dpt
+import de.sraufzug.knx.knx.GroupAddress
+import de.sraufzug.knx.knx.GroupTelegram
 import de.sraufzug.knx.knx.KnxTunnelClient
+import de.sraufzug.knx.knx.TelegramKind
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +42,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var foreground = false
     private var readJob: Job? = null
 
+    /** Letzte empfangene Telegramme (neueste zuerst) für den Busmonitor. */
+    private val _monitor = MutableStateFlow<List<MonitorEntry>>(emptyList())
+    val monitor: StateFlow<List<MonitorEntry>> = _monitor.asStateFlow()
+
+    private var secureHintShown = false
+
     init {
         viewModelScope.launch {
-            client.telegrams.collect { t -> _values.update { it + (t.ga to t.data) } }
+            client.telegrams.collect { t ->
+                if (t.hasValue) _values.update { it + (t.ga to t.data) }
+                _monitor.update { (listOf(MonitorEntry(System.currentTimeMillis(), t)) + it).take(MONITOR_SIZE) }
+                if (t.kind == TelegramKind.SECURE && !secureHintShown && isKnownAddress(t.ga)) {
+                    secureHintShown = true
+                    _message.value = "Gruppenadresse ${GroupAddress.format(t.ga)} ist verschlüsselt (KNX Data Secure). " +
+                        "Die App kann den Status nicht lesen – in der ETS bei dieser Gruppenadresse „Secure“ auf „Aus“ stellen."
+                }
+            }
         }
         viewModelScope.launch {
             client.state.collect { state ->
@@ -76,29 +93,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Steuern ----------
 
-    private fun write(ga: Int?, data: ByteArray, small: Boolean) {
+    /**
+     * Sendet einen Wert. Nach erfolgreichem Senden wird der Wert sofort lokal übernommen
+     * (auch für die Status-Adresse), damit die Kachel gleich umspringt und das nächste
+     * Antippen das Gegenteil schickt. Danach wird der echte Status beim Aktor nachgefragt.
+     */
+    private fun write(ga: Int?, data: ByteArray, small: Boolean, statusGa: Int? = null) {
         if (ga == null) {
             _message.value = "Für diese Funktion ist keine Gruppenadresse eingetragen"
             return
         }
         viewModelScope.launch {
-            if (!client.groupWrite(ga, data, small)) _message.value = "Senden fehlgeschlagen – keine Verbindung"
+            if (!client.groupWrite(ga, data, small)) {
+                _message.value = "Senden fehlgeschlagen – keine Verbindung"
+                return@launch
+            }
+            _values.update { values ->
+                val withWrite = values + (ga to data)
+                if (statusGa != null) withWrite + (statusGa to data) else withWrite
+            }
+            if (statusGa != null && statusGa != ga) {
+                delay(STATUS_REREAD_DELAY_MS)
+                client.groupRead(statusGa)
+            }
         }
     }
 
-    fun toggle(device: Device, currentlyOn: Boolean) =
-        write(device.gaOf(GaKey.SWITCH), Dpt.bool(!currentlyOn), small = true)
+    fun toggle(device: Device, currentlyOn: Boolean) = switch(device, !currentlyOn)
 
-    fun switch(device: Device, on: Boolean) = write(device.gaOf(GaKey.SWITCH), Dpt.bool(on), small = true)
+    fun switch(device: Device, on: Boolean) =
+        write(device.gaOf(GaKey.SWITCH), Dpt.bool(on), small = true, statusGa = device.gaOf(GaKey.SWITCH_STATUS))
 
-    fun setLevel(device: Device, percent: Float) = write(device.gaOf(GaKey.VALUE), Dpt.percent(percent), small = false)
+    fun setLevel(device: Device, percent: Float) =
+        write(device.gaOf(GaKey.VALUE), Dpt.percent(percent), small = false, statusGa = device.gaOf(GaKey.VALUE_STATUS))
 
     fun blindMove(device: Device, down: Boolean) = write(device.gaOf(GaKey.UP_DOWN), Dpt.bool(down), small = true)
 
     fun blindStop(device: Device) = write(device.gaOf(GaKey.STOP), Dpt.bool(true), small = true)
 
     fun setSetpoint(device: Device, value: Double) =
-        write(device.gaOf(GaKey.SETPOINT), Dpt.float2(value), small = false)
+        write(device.gaOf(GaKey.SETPOINT), Dpt.float2(value), small = false, statusGa = device.gaOf(GaKey.SETPOINT_STATUS))
+
+    /** Liest alle Statuswerte neu (Knopf „Status aktualisieren“). */
+    fun refreshStatus() {
+        if (client.state.value !is ConnectionState.Connected) {
+            _message.value = "Keine Verbindung zur Schnittstelle"
+            return
+        }
+        readJob?.cancel()
+        readJob = viewModelScope.launch { readAllStatus() }
+    }
+
+    fun clearMonitor() {
+        _monitor.value = emptyList()
+    }
+
+    private fun isKnownAddress(ga: Int): Boolean =
+        _config.value.rooms.any { r -> r.devices.any { d -> d.ga.values.any { GroupAddress.parse(it) == ga } } }
 
     fun triggerScene(device: Device) = write(device.gaOf(GaKey.SCENE), Dpt.scene(device.sceneNumber), small = false)
 
@@ -113,9 +164,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val addresses = _config.value.rooms.flatMap { it.devices }.flatMap { d ->
             keys.mapNotNull { group -> group.firstNotNullOfOrNull { d.gaOf(it) } }
         }.distinct()
+        // Einzelne Fehler nicht abbrechen lassen – nur aufhören, wenn die Verbindung weg ist.
         for (ga in addresses) {
-            if (!client.groupRead(ga)) return
-            delay(60)
+            if (client.state.value !is ConnectionState.Connected) return
+            client.groupRead(ga)
+            delay(READ_SPACING_MS)
         }
     }
 
@@ -182,6 +235,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         false
     }
 }
+
+class MonitorEntry(val time: Long, val telegram: GroupTelegram)
+
+private const val MONITOR_SIZE = 40
+private const val STATUS_REREAD_DELAY_MS = 700L
+private const val READ_SPACING_MS = 100L
 
 private fun <T> List<T>.moved(match: (T) -> Boolean, delta: Int): List<T> {
     val from = indexOfFirst(match)

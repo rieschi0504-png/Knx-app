@@ -74,7 +74,17 @@ class DptTest {
         // kleiner Wert (DPT 1) im APCI
         val small = Cemi.parse(bytes(0x29, 0x00, 0xBC, 0xE0, 0x11, 0x01, 0x0A, 0x03, 0x01, 0x00, 0x81), 0)!!
         assertEquals(true, Dpt.decodeBool(small.data))
-        // GroupValueRead wird ignoriert
-        assertNull(Cemi.parse(bytes(0x29, 0x00, 0xBC, 0xE0, 0x11, 0x01, 0x0A, 0x03, 0x01, 0x00, 0x00), 0))
+        // GroupValueRead wird erkannt, hat aber keinen Wert
+        val read = Cemi.parse(bytes(0x29, 0x00, 0xBC, 0xE0, 0x11, 0x01, 0x0A, 0x03, 0x01, 0x00, 0x00), 0)!!
+        assertEquals(TelegramKind.READ, read.kind)
+        assertEquals(false, read.hasValue)
+        // Verschlüsseltes Telegramm (KNX Data Secure, APCI 0x3F1) wird als SECURE erkannt
+        val secure = Cemi.parse(bytes(0x29, 0x00, 0xBC, 0xE0, 0x11, 0x01, 0x0A, 0x03, 0x05, 0x03, 0xF1, 0x10, 0x00, 0x00), 0)!!
+        assertEquals(TelegramKind.SECURE, secure.kind)
+        assertEquals(false, secure.hasValue)
+        // Schreiben bleibt WRITE
+        assertEquals(TelegramKind.WRITE, small.kind)
+        // L_Data.con mit Fehler-Flag wird verworfen
+        assertNull(Cemi.parse(bytes(0x2E, 0x00, 0xBD, 0xE0, 0x00, 0x00, 0x0A, 0x03, 0x01, 0x00, 0x81), 0))
     }
 }

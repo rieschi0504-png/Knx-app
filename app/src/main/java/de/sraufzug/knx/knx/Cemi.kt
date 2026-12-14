@@ -1,7 +1,13 @@
 package de.sraufzug.knx.knx
 
-/** Ein empfangenes Gruppentelegramm (GroupValueWrite oder GroupValueResponse). */
-class GroupTelegram(val ga: Int, val isResponse: Boolean, val data: ByteArray)
+/** Art eines empfangenen Gruppentelegramms. SECURE = verschlüsselt (KNX Data Secure), Inhalt unlesbar. */
+enum class TelegramKind { WRITE, RESPONSE, READ, SECURE }
+
+/** Ein empfangenes Gruppentelegramm. */
+class GroupTelegram(val ga: Int, val kind: TelegramKind, val data: ByteArray) {
+    val isResponse: Boolean get() = kind == TelegramKind.RESPONSE
+    val hasValue: Boolean get() = kind == TelegramKind.WRITE || kind == TelegramKind.RESPONSE
+}
 
 object Cemi {
     const val L_DATA_REQ = 0x11
@@ -11,6 +17,7 @@ object Cemi {
     private const val APCI_READ = 0x000
     private const val APCI_RESPONSE = 0x040
     private const val APCI_WRITE = 0x080
+    private const val APCI_SECURE = 0x3F1
 
     /** L_Data.req GroupValueWrite. small = Wert passt in 6 Bit (DPT 1, 2, 3). */
     fun groupWrite(ga: Int, data: ByteArray, small: Boolean): ByteArray {
@@ -51,10 +58,12 @@ object Cemi {
         val len = u8(d, p + 6)
         val tpci = u8(d, p + 7)
         val apciLow = u8(d, p + 8)
-        val apci = (((tpci and 0x03) shl 8) or apciLow) and 0x3C0
-        val isResponse = when (apci) {
-            APCI_RESPONSE -> true
-            APCI_WRITE -> false
+        val apciFull = ((tpci and 0x03) shl 8) or apciLow
+        if (apciFull == APCI_SECURE) return GroupTelegram(dst, TelegramKind.SECURE, ByteArray(0))
+        val kind = when (apciFull and 0x3C0) {
+            APCI_RESPONSE -> TelegramKind.RESPONSE
+            APCI_WRITE -> TelegramKind.WRITE
+            APCI_READ -> return GroupTelegram(dst, TelegramKind.READ, ByteArray(0))
             else -> return null
         }
         val data = if (len <= 1) {
@@ -64,6 +73,6 @@ object Cemi {
             if (d.size < end) return null
             d.copyOfRange(p + 9, end)
         }
-        return GroupTelegram(dst, isResponse, data)
+        return GroupTelegram(dst, kind, data)
     }
 }
