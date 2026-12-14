@@ -7,6 +7,7 @@ import de.sraufzug.knx.data.AppConfig
 import de.sraufzug.knx.data.ConfigJson
 import de.sraufzug.knx.data.ConfigRepository
 import de.sraufzug.knx.data.Device
+import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.data.GaKey
 import de.sraufzug.knx.data.Room
 import de.sraufzug.knx.knx.ConnectionState
@@ -54,8 +55,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             client.telegrams.collect { t ->
                 if (t.hasValue) {
-                    _values.update { it + (t.ga to t.data) }
-                    shareWithWidgets(mapOf(t.ga to t.data))
+                    // Zentralbefehl (z. B. „Alles aus“) auf die betroffenen Lichter übertragen
+                    val changes = mapOf(t.ga to t.data) + centralTargets(t.ga).associateWith { t.data }
+                    _values.update { it + changes }
+                    shareWithWidgets(changes)
+                    if (t.kind == TelegramKind.WRITE && t.data.size == 1 && !isLightAddress(t.ga)) {
+                        scheduleLightRefresh()
+                    }
                 }
                 _monitor.update { (listOf(MonitorEntry(System.currentTimeMillis(), t)) + it).take(MONITOR_SIZE) }
                 if (t.kind == TelegramKind.SECURE && !secureHintShown && isKnownAddress(t.ga)) {
@@ -178,7 +184,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun isKnownAddress(ga: Int): Boolean =
-        _config.value.rooms.any { r -> r.devices.any { d -> d.ga.values.any { GroupAddress.parse(it) == ga } } }
+        _config.value.rooms.any { r -> r.devices.any { d -> ga in d.allAddresses() } }
+
+    private fun lights(): List<Device> = _config.value.rooms.flatMap { it.devices }
+        .filter { it.type == DeviceType.SWITCH || it.type == DeviceType.DIMMER }
+
+    /** Schalt- und Status-Adressen aller Lichter, die einen Zentralbefehl auf [ga] mithören. */
+    private fun centralTargets(ga: Int): List<Int> = lights()
+        .filter { ga in it.centralAddresses() }
+        .flatMap { listOfNotNull(it.gaOf(GaKey.SWITCH), it.gaOf(GaKey.SWITCH_STATUS)) }
+
+    private fun isLightAddress(ga: Int): Boolean =
+        lights().any { ga == it.gaOf(GaKey.SWITCH) || ga == it.gaOf(GaKey.SWITCH_STATUS) }
+
+    private var lightRefreshJob: Job? = null
+    private var lastLightRefresh = 0L
+
+    /**
+     * Nach einem Schaltbefehl auf einer fremden Adresse (typisch: Zentral ein/aus am Taster)
+     * kurz warten und den Status aller Lichter neu lesen. Höchstens alle 5 Sekunden.
+     */
+    private fun scheduleLightRefresh() {
+        if (lightRefreshJob?.isActive == true) return
+        val sinceLast = System.currentTimeMillis() - lastLightRefresh
+        val wait = maxOf(LIGHT_REFRESH_DELAY_MS, LIGHT_REFRESH_MIN_GAP_MS - sinceLast)
+        lightRefreshJob = viewModelScope.launch {
+            delay(wait)
+            lastLightRefresh = System.currentTimeMillis()
+            val addresses = lights().mapNotNull { it.gaOf(GaKey.SWITCH_STATUS) }.distinct()
+            for (ga in addresses) {
+                if (client.state.value !is ConnectionState.Connected) return@launch
+                client.groupRead(ga)
+                delay(READ_SPACING_MS)
+            }
+        }
+    }
 
     fun triggerScene(device: Device) = write(device.gaOf(GaKey.SCENE), Dpt.scene(device.sceneNumber), small = false)
 
@@ -284,6 +324,8 @@ class MonitorEntry(val time: Long, val telegram: GroupTelegram)
 
 private const val MONITOR_SIZE = 40
 private const val WIDGET_REFRESH_DELAY_MS = 1_500L
+private const val LIGHT_REFRESH_DELAY_MS = 1_000L
+private const val LIGHT_REFRESH_MIN_GAP_MS = 5_000L
 private const val STATUS_REREAD_DELAY_MS = 700L
 private const val READ_SPACING_MS = 100L
 

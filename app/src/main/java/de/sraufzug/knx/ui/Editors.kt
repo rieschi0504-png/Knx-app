@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import de.sraufzug.knx.data.isValidGaInput
 import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.data.fieldsFor
@@ -52,7 +53,7 @@ fun DeviceEditor(
     val fields = fieldsFor(type)
     val gaValid = fields.all { f ->
         val v = ga[f.key].orEmpty()
-        if (v.isBlank()) !f.required else GroupAddress.parse(v) != null
+        if (v.isBlank()) !f.required else isValidGaInput(f.key, v)
     }
     val sceneNumber = sceneText.toIntOrNull()
     val sceneValid = type != DeviceType.SCENE || (sceneNumber != null && sceneNumber in 1..64)
@@ -120,7 +121,7 @@ fun DeviceEditor(
                     )
                     fields.forEach { f ->
                         val v = ga[f.key].orEmpty()
-                        val error = v.isNotBlank() && GroupAddress.parse(v) == null
+                        val error = v.isNotBlank() && !isValidGaInput(f.key, v)
                         OutlinedTextField(
                             value = v,
                             onValueChange = { ga[f.key] = it },

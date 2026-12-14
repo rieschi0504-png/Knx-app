@@ -25,7 +25,19 @@ object GaKey {
     const val SETPOINT_STATUS = "setpointStatus"
     const val SCENE = "scene"
     const val STATUS = "status"
+    /** Zusätzliche Adressen, auf die das Licht hört (z. B. Zentral „Alles aus“), mehrere mit Komma. */
+    const val CENTRAL = "central"
 }
+
+/** Prüft eine Eingabe im Editor. Bei Zentral-Adressen sind mehrere mit Komma erlaubt. */
+fun isValidGaInput(key: String, text: String): Boolean =
+    if (key == GaKey.CENTRAL) {
+        text.split(",").map { it.trim() }.filter { it.isNotEmpty() }.let { parts ->
+            parts.isNotEmpty() && parts.all { GroupAddress.parse(it) != null }
+        }
+    } else {
+        GroupAddress.parse(text) != null
+    }
 
 data class GaField(val key: String, val label: String, val required: Boolean)
 
@@ -33,12 +45,14 @@ fun fieldsFor(type: DeviceType): List<GaField> = when (type) {
     DeviceType.SWITCH -> listOf(
         GaField(GaKey.SWITCH, "Schalten (DPT 1.001)", true),
         GaField(GaKey.SWITCH_STATUS, "Status Ein/Aus (optional)", false),
+        GaField(GaKey.CENTRAL, "Zentral Ein/Aus, z. B. Alles aus (optional, mehrere mit Komma)", false),
     )
     DeviceType.DIMMER -> listOf(
         GaField(GaKey.SWITCH, "Schalten (DPT 1.001)", true),
         GaField(GaKey.SWITCH_STATUS, "Status Ein/Aus (optional)", false),
         GaField(GaKey.VALUE, "Helligkeit setzen (DPT 5.001)", true),
         GaField(GaKey.VALUE_STATUS, "Status Helligkeit (optional)", false),
+        GaField(GaKey.CENTRAL, "Zentral Ein/Aus, z. B. Alles aus (optional, mehrere mit Komma)", false),
     )
     DeviceType.BLIND -> listOf(
         GaField(GaKey.UP_DOWN, "Auf/Ab (DPT 1.008)", true),
@@ -69,6 +83,14 @@ data class Device(
     val unit: String = "",
 ) {
     fun gaOf(key: String): Int? = ga[key]?.takeIf { it.isNotBlank() }?.let { GroupAddress.parse(it) }
+
+    /** Alle Zentral-Adressen dieses Geräts. */
+    fun centralAddresses(): List<Int> =
+        ga[GaKey.CENTRAL].orEmpty().split(",").mapNotNull { GroupAddress.parse(it.trim()) }
+
+    /** Alle Adressen des Geräts (für die Prüfung „gehört zu einem Gerät“). */
+    fun allAddresses(): List<Int> =
+        ga.filterKeys { it != GaKey.CENTRAL }.values.mapNotNull { GroupAddress.parse(it) } + centralAddresses()
 }
 
 data class Room(
