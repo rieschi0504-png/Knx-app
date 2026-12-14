@@ -197,7 +197,8 @@ fun KnxApp(vm: AppViewModel) {
                     if (categoryDevices.isEmpty()) {
                         item(key = "empty-${category.name}", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
-                                category.emptyText + " Tippe auf „${category.addLabel}“ und trag die Gruppenadressen ein.",
+                                category.emptyText + if (editMode) " Tippe auf „${category.addLabel}“ und trag die Gruppenadressen ein."
+                                else " Tippe oben auf den Stift, um etwas hinzuzufügen.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -238,9 +239,11 @@ fun KnxApp(vm: AppViewModel) {
                                 },
                             )
                         }
-                        // Neues Gerät in dieser Kategorie – dort werden die Adressen eingetragen
-                        item(key = "add-${category.name}") {
-                            AddTile(category.addLabel, onClick = addNew)
+                        // Neues Gerät nur im Bearbeiten-Modus – dort werden die Adressen eingetragen
+                        if (editMode) {
+                            item(key = "add-${category.name}") {
+                                AddTile(category.addLabel, onClick = addNew)
+                            }
                         }
                     }
             }
