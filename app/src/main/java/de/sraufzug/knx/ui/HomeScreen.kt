@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -71,7 +73,6 @@ fun KnxApp(vm: AppViewModel) {
 
     val rooms = config.rooms
     val index = if (rooms.isEmpty()) 0 else roomIndex.coerceIn(0, rooms.size - 1)
-    val room = rooms.getOrNull(index)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -148,7 +149,20 @@ fun KnxApp(vm: AppViewModel) {
                 }
             }
 
-            if (room != null) {
+            // Wischen nach links/rechts wechselt den Raum; die Reiter oben laufen mit
+            val pagerState = rememberPagerState(initialPage = index) { rooms.size }
+            LaunchedEffect(pagerState.settledPage) {
+                if (pagerState.settledPage in rooms.indices) roomIndex = pagerState.settledPage
+            }
+            LaunchedEffect(index) {
+                if (pagerState.settledPage != index && index < pagerState.pageCount) pagerState.animateScrollToPage(index)
+            }
+            HorizontalPager(
+                state = pagerState,
+                key = { page -> rooms.getOrNull(page)?.id ?: page },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val room = rooms[page]
                 var selectedCategory by rememberSaveable(room.id) { mutableStateOf(Category.LIGHT) }
                 val visibleCategories = Category.entries.filter {
                     it != Category.MORE || editMode || it.devicesIn(room.devices).isNotEmpty()
