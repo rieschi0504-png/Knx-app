@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,7 +27,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF0F1626)) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -81,19 +82,12 @@ fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: ()
 @Composable
 private fun OnOffButtons(onOn: () -> Unit, onOff: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(
-            onClick = onOn,
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Night),
-            modifier = Modifier.weight(1f).height(56.dp),
-        ) { Text("Ein", style = MaterialTheme.typography.titleMedium) }
-        OutlinedButton(
-            onClick = onOff,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, PanelBorder),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextBright),
-            modifier = Modifier.weight(1f).height(56.dp),
-        ) { Text("Aus", style = MaterialTheme.typography.titleMedium) }
+        Key3D(onClick = onOn, style = KeyStyle.AMBER, height = 56.dp, corner = 18.dp, modifier = Modifier.weight(1f)) {
+            Text("Ein", style = MaterialTheme.typography.titleMedium, color = KeyStyle.AMBER.text)
+        }
+        Key3D(onClick = onOff, style = KeyStyle.DARK, height = 56.dp, corner = 18.dp, modifier = Modifier.weight(1f)) {
+            Text("Aus", style = MaterialTheme.typography.titleMedium, color = KeyStyle.DARK.text)
+        }
     }
 }
 
@@ -104,16 +98,10 @@ private fun BigButton(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Cyan.copy(alpha = 0.45f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
-        modifier = modifier.height(76.dp),
-    ) {
+    Key3D(onClick = onClick, style = KeyStyle.DARK, height = 72.dp, corner = 20.dp, modifier = modifier) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null)
-            Text(label)
+            Icon(icon, contentDescription = null, tint = Cyan)
+            Text(label, color = KeyStyle.DARK.text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -143,41 +131,39 @@ private fun PercentSlider(label: String, current: Float?, onSet: (Float) -> Unit
 private fun ThermostatControl(device: Device, values: Values, vm: AppViewModel) {
     val actual = device.actualTemp(values)
     val target = device.setpoint(values)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("IST-TEMPERATUR", color = Muted, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
-        Text(
-            actual?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C",
-            fontSize = 48.sp,
-            fontFamily = Grotesk,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (device.gaOf(GaKey.SETPOINT) != null) {
-            Spacer(Modifier.height(16.dp))
-            Text("SOLLWERT", color = Muted, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val base = target ?: 21.0
-                OutlinedIconButton(
-                    onClick = { vm.setSetpoint(device, base - 0.5) },
-                    border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
-                    colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = Cyan),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(Icons.Filled.Remove, contentDescription = "Kälter")
-                }
+    val canSet = device.gaOf(GaKey.SETPOINT) != null
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Dial3D(setpoint = target, modifier = Modifier.size(170.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    target?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C",
-                    fontSize = 36.sp,
+                    target?.let { "${Dpt.oneDecimal(it)}°" } ?: "–",
+                    fontSize = 30.sp,
                     fontFamily = Grotesk,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 24.dp),
                 )
-                OutlinedIconButton(
-                    onClick = { vm.setSetpoint(device, base + 0.5) },
-                    border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
-                    colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = Cyan),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Wärmer")
+                Text("Soll", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text("IST-TEMPERATUR", color = Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp)
+                Text(
+                    actual?.let { "${Dpt.oneDecimal(it)} °C" } ?: "– °C",
+                    fontSize = 30.sp,
+                    fontFamily = Grotesk,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (canSet) {
+                val base = target ?: 21.0
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Key3D(onClick = { vm.setSetpoint(device, base - 0.5) }, style = KeyStyle.DARK, height = 48.dp, modifier = Modifier.width(60.dp), contentDescription = "Kälter") {
+                        Icon(Icons.Filled.Remove, contentDescription = "Kälter", tint = Cyan)
+                    }
+                    Key3D(onClick = { vm.setSetpoint(device, base + 0.5) }, style = KeyStyle.CYAN, height = 48.dp, modifier = Modifier.width(60.dp), contentDescription = "Wärmer") {
+                        Icon(Icons.Filled.Add, contentDescription = "Wärmer", tint = KeyStyle.CYAN.text)
+                    }
                 }
             }
         }

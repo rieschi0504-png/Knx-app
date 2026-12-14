@@ -26,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Shape
@@ -95,6 +97,17 @@ fun KnxApp(vm: AppViewModel) {
     BackHandler(enabled = editMode) { editMode = false }
 
     Scaffold(
+        containerColor = Color.Transparent,
+        modifier = Modifier.drawBehind {
+            drawRect(Night)
+            drawRect(
+                Brush.radialGradient(
+                    listOf(Color(0xFF121D36), Night),
+                    center = androidx.compose.ui.geometry.Offset(size.width / 2f, 0f),
+                    radius = size.width * 1.1f,
+                ),
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -150,7 +163,7 @@ fun KnxApp(vm: AppViewModel) {
                     )
                     Spacer(Modifier.width(8.dp))
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
     ) { padding ->
@@ -485,17 +498,12 @@ private fun DeviceTile(
     onMove: (Int) -> Unit,
 ) {
     val active = device.isActive(values)
-    val container = if (active) AmberPanel else Panel
     val shape = RoundedCornerShape(22.dp)
-    Card(
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = container),
-        border = BorderStroke(1.dp, if (active) AmberBorder else PanelBorder),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1.05f)
-            .glow(active, shape)
-            .clip(shape)
+            .panel3d(shape, warm = active)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Column(
@@ -505,19 +513,12 @@ private fun DeviceTile(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .glow(active, CircleShape, radius = 14.dp)
-                        .clip(CircleShape)
-                        .background(if (active) Amber.copy(alpha = 0.16f) else Cyan.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Orb(warm = active, size = 42.dp) {
                     Icon(
                         iconFor(device.type),
                         contentDescription = null,
-                        tint = if (active) Amber else Muted,
-                        modifier = Modifier.size(24.dp),
+                        tint = orbIconColor(active),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -604,18 +605,11 @@ private fun CategoryTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(20.dp)
-    Card(
-        onClick = onClick,
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = if (selected) PanelHigh else Panel),
-        border = when {
-            selected -> BorderStroke(1.5.dp, Cyan)
-            active -> BorderStroke(1.dp, AmberBorder)
-            else -> BorderStroke(1.dp, PanelBorder)
-        },
+    Box(
         modifier = modifier
             .height(CATEGORY_TILE_HEIGHT)
-            .glow(selected, shape, color = Cyan),
+            .panel3d(shape, warm = active && !selected, selected = selected)
+            .clickable(onClick = onClick),
     ) {
         Column(
             Modifier
@@ -624,12 +618,14 @@ private fun CategoryTile(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Icon(
-                    category.icon,
-                    contentDescription = null,
-                    tint = if (active) Amber else if (selected) Cyan else Muted,
-                    modifier = Modifier.size(28.dp),
-                )
+                Orb(warm = active, size = 34.dp) {
+                    Icon(
+                        category.icon,
+                        contentDescription = null,
+                        tint = orbIconColor(active),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 if (editMode) {
                     IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
@@ -745,15 +741,12 @@ private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () 
     val lightsOn = Category.LIGHT.devicesIn(room.devices).count { it.isActive(values) }
     val active = lightsOn > 0
     val shape = RoundedCornerShape(22.dp)
-    Card(
-        onClick = onClick,
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = if (active) AmberPanel else Panel),
-        border = BorderStroke(1.dp, if (active) AmberBorder else PanelBorder),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1.15f)
-            .glow(active, shape),
+            .aspectRatio(1.3f)
+            .panel3d(shape, warm = active)
+            .clickable(onClick = onClick),
     ) {
         Column(
             Modifier
@@ -762,18 +755,12 @@ private fun RoomCard(room: Room, values: Values, editMode: Boolean, onClick: () 
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) Amber.copy(alpha = 0.14f) else Cyan.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Orb(warm = active, size = 44.dp) {
                     Icon(
                         roomIcon(room.name),
                         contentDescription = null,
-                        tint = if (active) Amber else Muted,
-                        modifier = Modifier.size(24.dp),
+                        tint = orbIconColor(active),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -850,69 +837,36 @@ private fun GlassIconButton(
     tint: Color = TextBright,
     highlighted: Boolean = false,
 ) {
-    OutlinedIconButton(
+    Key3D(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (highlighted) Cyan else PanelBorder),
-        colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = Panel, contentColor = tint),
-        modifier = Modifier.size(44.dp),
+        style = if (highlighted) KeyStyle.CYAN else KeyStyle.DARK,
+        height = 44.dp,
+        contentDescription = description,
+        modifier = Modifier.width(46.dp),
     ) {
-        Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = if (highlighted) KeyStyle.CYAN.text else tint,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
 @Composable
 private fun PillButton(label: String, color: Color, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.height(36.dp),
-    ) { Text(label, style = MaterialTheme.typography.labelLarge) }
-}
-
-@Composable
-private fun SwitchPill(on: Boolean) {
-    Box(
-        Modifier
-            .size(width = 40.dp, height = 22.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (on) Amber else Color(0xFF1C2436))
-            .padding(3.dp),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .size(16.dp)
-                .clip(CircleShape)
-                .background(if (on) AmberPanel else Muted),
-        )
+    Key3D(onClick = onClick, style = KeyStyle.DARK, height = 36.dp, corner = 12.dp, modifier = Modifier.width(96.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = color)
     }
 }
 
 @Composable
-private fun LevelBar(fraction: Float) {
-    Box(
-        Modifier
-            .padding(top = 8.dp)
-            .fillMaxWidth()
-            .height(4.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(Amber.copy(alpha = 0.18f)),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Amber),
-        )
-    }
-}
+private fun SwitchPill(on: Boolean) = Toggle3D(on)
 
-/** Oben auf der Startseite: alle Lichter an/aus und alle Jalousien auf/ab im ganzen Haus. */
+@Composable
+private fun LevelBar(fraction: Float) = LevelBar3D(fraction, Modifier.padding(top = 8.dp))
+
+/** Oben auf der Startseite: 3D-Haus und alle Lichter an/aus, alle Jalousien auf/ab. */
 @Composable
 private fun HouseControls(
     rooms: List<Room>,
@@ -925,84 +879,64 @@ private fun HouseControls(
     val lightsOn = lights.count { it.isActive(values) }
     val blinds = Category.BLIND.devicesIn(devices)
     val blindsDown = blinds.count { it.blindState(values).let { s -> s == BlindState.DOWN || s == BlindState.PARTLY } }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        HouseCard(
-            title = "Alle Lichter",
-            status = if (lights.isEmpty()) "keine angelegt" else "$lightsOn von ${lights.size} an",
-            warm = lightsOn > 0,
-            enabled = lights.isNotEmpty(),
-            firstLabel = "An",
-            secondLabel = "Aus",
-            accent = Amber,
-            onFirst = { onAllLights(true) },
-            onSecond = { onAllLights(false) },
-            modifier = Modifier.weight(1f),
-        )
-        HouseCard(
-            title = "Alle Jalousien",
-            status = if (blinds.isEmpty()) "keine angelegt" else "$blindsDown von ${blinds.size} unten",
-            warm = false,
-            enabled = blinds.isNotEmpty(),
-            firstLabel = "Auf",
-            secondLabel = "Ab",
-            accent = Cyan,
-            onFirst = { onAllBlinds(false) },
-            onSecond = { onAllBlinds(true) },
-            modifier = Modifier.weight(1f),
-        )
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .panel3d(shape)
+            .padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IsoHouse(lit = lightsOn > 0, modifier = Modifier.size(width = 140.dp, height = 124.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            HouseGroup(
+                title = "Alle Lichter",
+                status = if (lights.isEmpty()) "–" else "$lightsOn an",
+                warm = lightsOn > 0,
+                enabled = lights.isNotEmpty(),
+                first = "An" to KeyStyle.AMBER,
+                second = "Aus",
+                onFirst = { onAllLights(true) },
+                onSecond = { onAllLights(false) },
+            )
+            HouseGroup(
+                title = "Alle Jalousien",
+                status = if (blinds.isEmpty()) "–" else "$blindsDown/${blinds.size} unten",
+                warm = false,
+                enabled = blinds.isNotEmpty(),
+                first = "Auf" to KeyStyle.CYAN,
+                second = "Ab",
+                onFirst = { onAllBlinds(false) },
+                onSecond = { onAllBlinds(true) },
+            )
+        }
     }
 }
 
 @Composable
-private fun HouseCard(
+private fun HouseGroup(
     title: String,
     status: String,
     warm: Boolean,
     enabled: Boolean,
-    firstLabel: String,
-    secondLabel: String,
-    accent: Color,
+    first: Pair<String, KeyStyle>,
+    second: String,
     onFirst: () -> Unit,
     onSecond: () -> Unit,
-    modifier: Modifier,
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (warm) AmberPanel else Panel)
-            .border(1.dp, if (warm) AmberBorder else PanelBorder, shape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                status,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (warm) Amber else Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(status, style = MaterialTheme.typography.labelSmall, color = if (warm) Amber else Muted, maxLines = 1)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onFirst,
-                enabled = enabled,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Night),
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.weight(1f).height(44.dp),
-            ) { Text(firstLabel, style = MaterialTheme.typography.labelLarge) }
-            OutlinedButton(
-                onClick = onSecond,
-                enabled = enabled,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.weight(1f).height(44.dp),
-            ) { Text(secondLabel, style = MaterialTheme.typography.labelLarge) }
+            Key3D(onClick = onFirst, style = first.second, enabled = enabled, height = 38.dp, modifier = Modifier.weight(1f)) {
+                Text(first.first, style = MaterialTheme.typography.labelLarge, color = first.second.text)
+            }
+            Key3D(onClick = onSecond, style = KeyStyle.DARK, enabled = enabled, height = 38.dp, modifier = Modifier.weight(1f)) {
+                Text(second, style = MaterialTheme.typography.labelLarge, color = KeyStyle.DARK.text)
+            }
         }
     }
 }
