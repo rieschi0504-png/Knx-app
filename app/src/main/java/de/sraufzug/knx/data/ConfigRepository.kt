@@ -42,6 +42,7 @@ object ConfigJson {
             .put("host", c.host)
             .put("port", c.port)
             .put("natMode", c.natMode)
+            .put("pollSeconds", c.pollSeconds)
             .put("rooms", rooms)
             .toString(2)
     }
@@ -65,6 +66,7 @@ object ConfigJson {
             host = o.optString("host"),
             port = o.optInt("port", 3671),
             natMode = o.optBoolean("natMode", false),
+            pollSeconds = o.optInt("pollSeconds", 10),
             rooms = objects(o.optJSONArray("rooms")).map { r ->
                 Room(
                     id = r.optString("id").ifBlank { newId() },

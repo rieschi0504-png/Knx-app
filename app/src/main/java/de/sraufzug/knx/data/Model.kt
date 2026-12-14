@@ -103,6 +103,8 @@ data class AppConfig(
     val host: String = "",
     val port: Int = 3671,
     val natMode: Boolean = false,
+    /** Status automatisch abfragen alle n Sekunden (0 = aus). */
+    val pollSeconds: Int = 10,
     val rooms: List<Room> = emptyList(),
 )
 

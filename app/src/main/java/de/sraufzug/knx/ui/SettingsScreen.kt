@@ -2,6 +2,7 @@ package de.sraufzug.knx.ui
 
 import android.content.Intent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -101,6 +102,24 @@ fun SettingsScreen(vm: AppViewModel, config: AppConfig, connection: ConnectionSt
                 ConnectionState.Disconnected -> "Getrennt"
             }
             Text(statusText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Heading("Status automatisch abfragen")
+            Text(
+                "Die App liest die Status-Adressen aller Geräte regelmäßig neu – so stimmt die Anzeige auch, " +
+                    "wenn ein Aktor seine Änderung nicht von selbst meldet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Aus", 5 to "5 s", 10 to "10 s", 30 to "30 s", 60 to "60 s").forEach { (sec, label) ->
+                    FilterChip(
+                        selected = config.pollSeconds == sec,
+                        onClick = { vm.setPollSeconds(sec) },
+                        label = { Text(label) },
+                    )
+                }
+            }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             BusMonitor(vm)

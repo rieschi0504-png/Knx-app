@@ -56,7 +56,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             client.telegrams.collect { t ->
                 if (t.hasValue) {
                     // Zentralbefehl (z. B. „Alles aus“) auf die betroffenen Lichter übertragen
-                    val changes = mapOf(t.ga to t.data) + centralTargets(t.ga).associateWith { t.data }
+                    val changes = mapOf(t.ga to t.data) +
+                        centralTargets(t.ga).associateWith { t.data } +
+                        (if (t.kind == TelegramKind.WRITE) followingStatus(t.ga) else emptyList()).associateWith { t.data }
                     _values.update { it + changes }
                     shareWithWidgets(changes)
                     if (t.kind == TelegramKind.WRITE && t.data.size == 1 && !isLightAddress(t.ga)) {
@@ -76,6 +78,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (state is ConnectionState.Connected) {
                     readJob?.cancel()
                     readJob = launch { readAllStatus() }
+                    startPolling()
+                } else {
+                    pollJob?.cancel()
                 }
             }
         }
@@ -88,7 +93,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBackground() {
         foreground = false
+        pollJob?.cancel()
         client.stop()
+    }
+
+    // ---------- Status regelmäßig abfragen ----------
+
+    private var pollJob: Job? = null
+
+    private fun startPolling() {
+        pollJob?.cancel()
+        val seconds = _config.value.pollSeconds
+        if (seconds <= 0) return
+        pollJob = viewModelScope.launch {
+            while (true) {
+                delay(seconds * 1000L)
+                if (client.state.value !is ConnectionState.Connected) break
+                if (readJob?.isActive == true) continue
+                readAllStatus()
+            }
+        }
+    }
+
+    fun setPollSeconds(seconds: Int) {
+        save(_config.value.copy(pollSeconds = seconds))
+        if (client.state.value is ConnectionState.Connected) startPolling() else pollJob?.cancel()
     }
 
     fun reconnect() = connect()
@@ -193,6 +222,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun centralTargets(ga: Int): List<Int> = lights()
         .filter { ga in it.centralAddresses() }
         .flatMap { listOfNotNull(it.gaOf(GaKey.SWITCH), it.gaOf(GaKey.SWITCH_STATUS)) }
+
+    /**
+     * Ein Taster schaltet auf der Schalt-Adresse. Damit die Kachel sofort umspringt – auch wenn der
+     * Aktor keine Rückmeldung schickt – wird der Wert vorläufig auch als Status übernommen.
+     * Die echte Rückmeldung bzw. die nächste Abfrage überschreibt ihn.
+     */
+    private fun followingStatus(ga: Int): List<Int> = _config.value.rooms.flatMap { it.devices }.flatMap { d ->
+        listOf(
+            GaKey.SWITCH to GaKey.SWITCH_STATUS,
+            GaKey.VALUE to GaKey.VALUE_STATUS,
+            GaKey.SETPOINT to GaKey.SETPOINT_STATUS,
+        ).mapNotNull { (write, status) ->
+            if (d.type != DeviceType.BLIND && d.gaOf(write) == ga) d.gaOf(status) else null
+        }
+    }
 
     private fun isLightAddress(ga: Int): Boolean =
         lights().any { ga == it.gaOf(GaKey.SWITCH) || ga == it.gaOf(GaKey.SWITCH_STATUS) }
