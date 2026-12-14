@@ -178,6 +178,12 @@ fun KnxApp(vm: AppViewModel) {
                     onOpen = { i -> roomIndex = i; roomOpen = true },
                     onEdit = { r -> roomEdit = RoomEdit(r.id, r.name) },
                     onAdd = { roomEdit = RoomEdit(null, "") },
+                    onAllLights = { on ->
+                        Category.LIGHT.devicesIn(rooms.flatMap { it.devices }).forEach { vm.switch(it, on) }
+                    },
+                    onAllBlinds = { down ->
+                        Category.BLIND.devicesIn(rooms.flatMap { it.devices }).forEach { vm.blindMove(it, down) }
+                    },
                 )
                 return@Column
             }
@@ -696,6 +702,8 @@ private fun RoomOverview(
     onOpen: (Int) -> Unit,
     onEdit: (Room) -> Unit,
     onAdd: () -> Unit,
+    onAllLights: (Boolean) -> Unit,
+    onAllBlinds: (Boolean) -> Unit,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 150.dp),
@@ -704,7 +712,9 @@ private fun RoomOverview(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "stats", span = { GridItemSpan(maxLineSpan) }) { HomeStats(rooms, values) }
+        item(key = "house-controls", span = { GridItemSpan(maxLineSpan) }) {
+            HouseControls(rooms, values, onAllLights, onAllBlinds)
+        }
         item(key = "rooms-heading", span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Text("Räume", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -902,34 +912,97 @@ private fun LevelBar(fraction: Float) {
     }
 }
 
-/** Kennzahlen oben auf der Startseite. */
+/** Oben auf der Startseite: alle Lichter an/aus und alle Jalousien auf/ab im ganzen Haus. */
 @Composable
-private fun HomeStats(rooms: List<Room>, values: Values) {
+private fun HouseControls(
+    rooms: List<Room>,
+    values: Values,
+    onAllLights: (Boolean) -> Unit,
+    onAllBlinds: (Boolean) -> Unit,
+) {
     val devices = rooms.flatMap { it.devices }
-    val lightsOn = Category.LIGHT.devicesIn(devices).count { it.isActive(values) }
-    val temps = Category.CLIMATE.devicesIn(devices).mapNotNull { it.actualTemp(values) }
+    val lights = Category.LIGHT.devicesIn(devices)
+    val lightsOn = lights.count { it.isActive(values) }
     val blinds = Category.BLIND.devicesIn(devices)
     val blindsDown = blinds.count { it.blindState(values).let { s -> s == BlindState.DOWN || s == BlindState.PARTLY } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatCard("$lightsOn", if (lightsOn == 1) "Licht an" else "Lichter an", lightsOn > 0, Modifier.weight(1f))
-        StatCard(
-            if (temps.isEmpty()) "–" else "${Dpt.oneDecimal(temps.average())}°",
-            "Ø Temperatur", false, Modifier.weight(1f),
+        HouseCard(
+            title = "Alle Lichter",
+            status = if (lights.isEmpty()) "keine angelegt" else "$lightsOn von ${lights.size} an",
+            warm = lightsOn > 0,
+            enabled = lights.isNotEmpty(),
+            firstLabel = "An",
+            secondLabel = "Aus",
+            accent = Amber,
+            onFirst = { onAllLights(true) },
+            onSecond = { onAllLights(false) },
+            modifier = Modifier.weight(1f),
         )
-        StatCard(if (blinds.isEmpty()) "–" else "$blindsDown/${blinds.size}", "Jalousien unten", false, Modifier.weight(1f))
+        HouseCard(
+            title = "Alle Jalousien",
+            status = if (blinds.isEmpty()) "keine angelegt" else "$blindsDown von ${blinds.size} unten",
+            warm = false,
+            enabled = blinds.isNotEmpty(),
+            firstLabel = "Auf",
+            secondLabel = "Ab",
+            accent = Cyan,
+            onFirst = { onAllBlinds(false) },
+            onSecond = { onAllBlinds(true) },
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
-private fun StatCard(value: String, label: String, warm: Boolean, modifier: Modifier) {
+private fun HouseCard(
+    title: String,
+    status: String,
+    warm: Boolean,
+    enabled: Boolean,
+    firstLabel: String,
+    secondLabel: String,
+    accent: Color,
+    onFirst: () -> Unit,
+    onSecond: () -> Unit,
+    modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(if (warm) AmberPanel else Panel)
-            .border(1.dp, if (warm) AmberBorder else PanelBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, if (warm) AmberBorder else PanelBorder, shape)
             .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = if (warm) Amber else TextBright, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (warm) AmberMuted else Muted, maxLines = 1)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (warm) Amber else Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onFirst,
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Night),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.weight(1f).height(44.dp),
+            ) { Text(firstLabel, style = MaterialTheme.typography.labelLarge) }
+            OutlinedButton(
+                onClick = onSecond,
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.weight(1f).height(44.dp),
+            ) { Text(secondLabel, style = MaterialTheme.typography.labelLarge) }
+        }
     }
 }
