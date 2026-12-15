@@ -3,4 +3,5 @@
     <string name="widget_device_desc">Ein Licht, eine Jalousie, Heizung oder Szene direkt schalten</string>
     <string name="widget_room_desc">Alle Lichter, Jalousien oder Temperaturen eines Raums</string>
     <string name="widget_favorites_desc">Bis zu 6 Lieblingsgeräte aus allen Räumen</string>
+    <string name="widget_house_desc">Alle Lichter an/aus und alle Jalousien auf/ab im ganzen Haus</string>
 </resources>

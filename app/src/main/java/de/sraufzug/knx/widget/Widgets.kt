@@ -52,7 +52,9 @@ import de.sraufzug.knx.data.ConfigRepository
 import de.sraufzug.knx.data.Device
 import de.sraufzug.knx.data.DeviceType
 import de.sraufzug.knx.ui.Category
+import de.sraufzug.knx.ui.BlindState
 import de.sraufzug.knx.ui.Values
+import de.sraufzug.knx.ui.blindState
 import de.sraufzug.knx.ui.isActive
 import de.sraufzug.knx.ui.statusText
 
@@ -78,7 +80,7 @@ private fun knxAction(op: String, deviceIds: List<String>): Action =
 object WidgetUpdater {
     suspend fun updateAll(context: Context) {
         val manager = GlanceAppWidgetManager(context)
-        val widgets: List<GlanceAppWidget> = listOf(DeviceWidget(), RoomWidget(), FavoritesWidget())
+        val widgets: List<GlanceAppWidget> = listOf(DeviceWidget(), RoomWidget(), FavoritesWidget(), HouseWidget())
         for (widget in widgets) {
             for (id in manager.getGlanceIds(widget.javaClass)) {
                 update(context, widget, id)
@@ -95,6 +97,7 @@ object WidgetUpdater {
         WidgetKind.DEVICE -> DeviceWidget()
         WidgetKind.ROOM -> RoomWidget()
         WidgetKind.FAVORITES -> FavoritesWidget()
+        WidgetKind.HOUSE -> HouseWidget()
     }
 }
 
@@ -129,6 +132,7 @@ private class WidgetColors(val bg: Color, val row: Color, val button: Color, val
 
 private val WidgetAmber = Color(0xFFFFB547)
 private val WidgetRed = Color(0xFFE57373)
+private val WidgetCyan = Color(0xFF4FD8FF)
 
 private fun colorsFor(style: WidgetStyle?): WidgetColors = when (style ?: WidgetStyle.DARK) {
     WidgetStyle.DARK -> WidgetColors(Color(0xF00E1422), Color(0xFF151D2E), Color(0xFF1C2436), Color(0xFFE8EEF8), Color(0xFF8A9BB8))
@@ -400,6 +404,126 @@ class RoomWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class FavoritesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = FavoritesWidget()
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetStore.delete(context, it) }
+    }
+}
+
+// ---------------------------------------------------------------- Widget: ganzes Haus
+
+class HouseWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        provideContent {
+            HouseWidgetContent(rememberWidgetData(context, appWidgetId))
+        }
+    }
+}
+
+@Composable
+private fun HouseWidgetContent(data: WidgetData) {
+    val config = data.config
+    val colors = colorsFor(config?.style)
+    val lights = Category.LIGHT.devicesIn(data.allDevices)
+    val blinds = Category.BLIND.devicesIn(data.allDevices)
+    val lightsOn = lights.count { it.isActive(data.values) }
+    val blindsDown = blinds.count { it.blindState(data.values).let { s -> s == BlindState.DOWN || s == BlindState.PARTLY } }
+    val lightIds = listOf(WidgetKnx.ALL_LIGHTS)
+    val blindIds = listOf(WidgetKnx.ALL_BLINDS)
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(22.dp)
+            .background(colors.bg)
+            .padding(12.dp),
+    ) {
+        if (config?.showTitle != false) {
+            Label(config?.title.orEmpty().ifBlank { "Ganzes Haus" }, colors.text, size = 15, bold = true)
+            Label(
+                "$lightsOn von ${lights.size} Lichtern an · $blindsDown/${blinds.size} Jalousien unten",
+                if (lightsOn > 0) WidgetAmber else colors.sub,
+                size = 11,
+            )
+            data.error?.let { Label(it, WidgetRed, size = 10) }
+            Spacer(GlanceModifier.height(8.dp))
+        }
+        HouseRow(
+            icon = R.drawable.ic_w_bulb,
+            label = "Licht",
+            active = lightsOn > 0,
+            colors = colors,
+            first = "An" to knxAction(WidgetKnx.OP_ON, lightIds),
+            firstColor = WidgetAmber,
+            second = "Aus" to knxAction(WidgetKnx.OP_OFF, lightIds),
+        )
+        Spacer(GlanceModifier.height(8.dp))
+        HouseRow(
+            icon = R.drawable.ic_w_blind,
+            label = "Jalousien",
+            active = false,
+            colors = colors,
+            first = "Auf" to knxAction(WidgetKnx.OP_UP, blindIds),
+            firstColor = WidgetCyan,
+            second = "Ab" to knxAction(WidgetKnx.OP_DOWN, blindIds),
+        )
+    }
+}
+
+@Composable
+private fun HouseRow(
+    icon: Int,
+    label: String,
+    active: Boolean,
+    colors: WidgetColors,
+    first: Pair<String, Action>,
+    firstColor: Color,
+    second: Pair<String, Action>,
+) {
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .cornerRadius(16.dp)
+            .background(colors.row)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            provider = ImageProvider(icon),
+            contentDescription = null,
+            modifier = GlanceModifier.size(22.dp),
+            colorFilter = ColorFilter.tint(ColorProvider(if (active) WidgetAmber else colors.sub)),
+        )
+        Spacer(GlanceModifier.width(8.dp))
+        Box(modifier = GlanceModifier.defaultWeight()) {
+            Label(label, colors.text, size = 14, bold = true)
+        }
+        HouseKey(first.first, first.second, background = firstColor, textColor = Color(0xFF101418))
+        Spacer(GlanceModifier.width(8.dp))
+        HouseKey(second.first, second.second, background = colors.button, textColor = colors.text)
+    }
+}
+
+@Composable
+private fun HouseKey(text: String, action: Action, background: Color, textColor: Color) {
+    Box(
+        modifier = GlanceModifier
+            .width(64.dp)
+            .height(40.dp)
+            .cornerRadius(14.dp)
+            .background(background)
+            .clickable(action),
+        contentAlignment = Alignment.Center,
+    ) {
+        Label(text, textColor, size = 14, bold = true)
+    }
+}
+
+class HouseWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = HouseWidget()
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)

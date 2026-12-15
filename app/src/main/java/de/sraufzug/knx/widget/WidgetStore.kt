@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class WidgetKind { DEVICE, ROOM, FAVORITES }
+enum class WidgetKind { DEVICE, ROOM, FAVORITES, HOUSE }
 
 enum class WidgetStyle(val label: String) {
     DARK("Dunkel"),

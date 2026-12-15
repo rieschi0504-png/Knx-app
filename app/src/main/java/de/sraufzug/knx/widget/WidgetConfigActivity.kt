@@ -48,6 +48,7 @@ class WidgetConfigActivity : ComponentActivity() {
         val kind = when (providerClass) {
             RoomWidgetReceiver::class.java.name -> WidgetKind.ROOM
             FavoritesWidgetReceiver::class.java.name -> WidgetKind.FAVORITES
+            HouseWidgetReceiver::class.java.name -> WidgetKind.HOUSE
             else -> WidgetKind.DEVICE
         }
         val app = ConfigRepository(this).load()
@@ -111,11 +112,13 @@ private fun WidgetConfigScreen(
         WidgetKind.DEVICE -> deviceIds.size == 1
         WidgetKind.ROOM -> roomId != null
         WidgetKind.FAVORITES -> deviceIds.isNotEmpty()
+        WidgetKind.HOUSE -> true
     }
     val heading = when (kind) {
         WidgetKind.DEVICE -> "Widget: Gerät"
         WidgetKind.ROOM -> "Widget: Raum"
         WidgetKind.FAVORITES -> "Widget: Favoriten"
+        WidgetKind.HOUSE -> "Widget: Ganzes Haus"
     }
     val noDevices = app.rooms.all { it.devices.isEmpty() }
 
@@ -188,6 +191,15 @@ private fun WidgetConfigScreen(
                                 }
                             }
                         }
+                    }
+                }
+                WidgetKind.HOUSE -> {
+                    item {
+                        Text(
+                            "Schaltet alle Lichter und fährt alle Jalousien, die in der App angelegt sind.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
                     }
                 }
                 WidgetKind.ROOM -> {
