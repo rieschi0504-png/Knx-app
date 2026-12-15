@@ -464,7 +464,7 @@ private fun ConnectionBanner(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2424)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2424), contentColor = TextBright),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.WifiOff, contentDescription = null, tint = OfflineRed)

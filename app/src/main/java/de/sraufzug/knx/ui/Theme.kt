@@ -1,9 +1,11 @@
 package de.sraufzug.knx.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -85,5 +87,8 @@ private val KnxColors = darkColorScheme(
 
 @Composable
 fun KnxTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = KnxColors, typography = KnxTypography, content = content)
+    MaterialTheme(colorScheme = KnxColors, typography = KnxTypography) {
+        // Helle Standard-Schrift überall, wo eine Fläche keine eigene Schriftfarbe vorgibt
+        CompositionLocalProvider(LocalContentColor provides TextBright, content = content)
+    }
 }

@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlSheet(device: Device, values: Values, vm: AppViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF0F1626)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF0F1626), contentColor = TextBright) {
         Column(
             Modifier
                 .fillMaxWidth()
