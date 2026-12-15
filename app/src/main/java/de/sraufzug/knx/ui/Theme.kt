@@ -21,7 +21,7 @@ val AmberPanel = Color(0xFF13100B)
 val AmberBorder = Color(0x73FFB547)
 val AmberMuted = Color(0xFFB9A88C)
 val Muted = Color(0xFF8A9BB8)
-val TextBright = Color(0xFFE8EEF8)
+val TextBright = Color(0xFFF2F6FC)
 val OnlineGreen = Cyan
 val OfflineRed = Color(0xFFFF6B6B)
 

@@ -98,6 +98,8 @@ fun KnxApp(vm: AppViewModel) {
 
     Scaffold(
         containerColor = Color.Transparent,
+        // Helle Schrift für alles im Inhalt (Raum- und Gerätenamen auf den 3D-Kacheln)
+        contentColor = TextBright,
         modifier = Modifier.drawBehind {
             drawRect(Night)
             drawRect(
