@@ -1,5 +1,5 @@
 /*
- * Raum-Dashboard für Home Assistant  (Version 1.3)
+ * Raum-Dashboard für Home Assistant  (Version 1.4)
  *
  * Liest Bereiche, Geräte und Entitäten selbst aus Home Assistant aus.
  *
@@ -14,6 +14,7 @@
  *   bereiche:    [wohnzimmer, kueche]    nur diese Räume, in dieser Reihenfolge (Bereichs-ID)
  *   ausblenden:  [light.test]            diese Entitäten nicht zeigen
  *   start:       wohnzimmer              mit diesem Raum beginnen
+ *   kameras_in:  [Garage]                in diesen Räumen alle Kameras zeigen (sonst: Außen und Garage)
  *   tor:         [switch.garagentor]     diese Entitäten als Toröffner zeigen (cover, button, switch, script)
  */
 
@@ -23,6 +24,7 @@ const KATEGORIEN = [
   { id: 'licht', name: 'Licht', bild: 'lampen' },
   { id: 'rollladen', name: 'Rollläden', bild: 'rollladen' },
   { id: 'tor', name: 'Tor', bild: 'garage' },
+  { id: 'kameras', name: 'Kameras', bild: 'kamera' },
   { id: 'klima', name: 'Klima', bild: 'thermostat' },
   { id: 'medien', name: 'Medien', bild: 'fernseher' },
   { id: 'sicherheit', name: 'Sicherheit', bild: 'melder' },
@@ -36,6 +38,7 @@ const TORE = ['garage', 'gate', 'door'];
 const TOR_WORT = /(^|[^a-zäöüß])((garagen?|hof|roll|schiebe|sektional|einfahrts?|schwing)[\s_-]*)?tor([\s_-]*(öffner|oeffner|taster|antrieb|impuls))?(?![a-zäöüß])/i;
 const TOR_NICHT = /licht|lampe|leucht|steckdose|kamera|sperr|automatik/i;
 const istTor = (n) => TOR_WORT.test(n) && !TOR_NICHT.test(n);
+const KAMERA_RAUM = /au(ß|ss)en|garage/i; // hier erscheinen alle Kameras, auch die ohne eigenen Bereich
 const MESSWERTE = [
   { k: 'temperature', name: 'Temperatur', icon: 'mdi:thermometer' },
   { k: 'humidity', name: 'Luftfeuchte', icon: 'mdi:water-percent' },
@@ -138,6 +141,15 @@ const BILDER = {
     <rect x="26" y="44" width="68" height="${h}" fill="url(#gt)"/>${sek}
     ${h > 8 ? `<rect x="54" y="${44 + h - 6}" width="12" height="2.5" rx="1" fill="#5c6474"/>` : ''}`);
   },
+
+  kamera: () => svg(`
+    <defs><linearGradient id="kb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#e3e6ec"/><stop offset="1" stop-color="#b3bac8"/></linearGradient>
+    <radialGradient id="kl" cx=".38" cy=".35" r=".75"><stop offset="0" stop-color="#6d8fc4"/><stop offset=".45" stop-color="#20304f"/><stop offset="1" stop-color="#070b14"/></radialGradient></defs>
+    <rect x="92" y="60" width="14" height="46" rx="5" fill="#c3c9d5"/><path d="M96 88H70q-7 0-7-7V68h11v9h22z" fill="#9aa2b3"/>
+    <g transform="rotate(-9 60 48)"><path d="M14 27h84q9 0 9 9v6H8v-9q0-6 6-6z" fill="#8b93a5"/>
+    <rect x="16" y="32" width="82" height="38" rx="15" fill="url(#kb)"/><rect x="10" y="31" width="36" height="40" rx="17" fill="#262b37"/>
+    <circle cx="28" cy="51" r="14" fill="#11151e"/><circle cx="28" cy="51" r="10.5" fill="url(#kl)"/><circle cx="24.5" cy="47" r="2.6" fill="#dfeaff"/>
+    <circle cx="84" cy="51" r="3" fill="#5fd08a"/></g>`),
 
   thermostat: (d) => svg(`
     <defs><linearGradient id="tr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a9da5"/><stop offset=".5" stop-color="#4b4d54"/><stop offset="1" stop-color="#85888f"/></linearGradient>
@@ -248,6 +260,10 @@ input::-moz-range-track{height:12px;border-radius:6px;background:linear-gradient
 input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0006}
 input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0006}
 .d{padding:22px 18px 26px;line-height:1.5}
+.c{padding:10px 10px 14px;text-align:left;width:100%;align-self:start}
+.c>div{aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#1a2232;display:grid;place-items:center;color:var(--t2);font-size:14px}
+.c>div>*{grid-area:1/1}.c img{width:100%;height:100%;object-fit:cover;display:block}.c img.weg{visibility:hidden}
+.c b{display:block;margin:11px 8px 0;font-size:16px;line-height:1.25}.c small{display:block;margin:1px 8px 0;font-size:14px;color:var(--t2)}
 .u{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:#0b1120b3}
 .u>div{width:100%;max-width:340px;padding:24px 20px 20px;text-align:center}
 .u svg{width:92px;height:92px}.u b{display:block;margin:8px 0 6px;font-size:21px;line-height:1.2}.u p{margin:0 0 20px;font-size:15px;line-height:1.4;color:#dde2ee}
@@ -280,6 +296,7 @@ class RaumDashboard extends HTMLElement {
     this._tab = 'start';
     this._ziel = {};      // gerade eingestellte Solltemperaturen, bis Home Assistant sie bestätigt
     this._ids = [];
+    this._kamBild = {};   // Kamerabilder bleiben beim Neuzeichnen stehen, damit nichts flackert
     this._ordnung = [];   // eigene Reihenfolge der Räume (Bereichs-IDs)
     try { this._ordnung = JSON.parse(localStorage.getItem('raum-dashboard-ordnung')) || []; } catch (_) { /* nicht verfügbar */ }
     this._belegt = false; // true, solange ein Schieberegler bewegt wird
@@ -309,10 +326,12 @@ class RaumDashboard extends HTMLElement {
   disconnectedCallback() {
     for (const n of ['pointerup', 'pointercancel']) window.removeEventListener(n, this._los);
     clearTimeout(this._halten);
+    clearInterval(this._kamUhr);
+    this._kamUhr = null;
   }
 
   setConfig(c) {
-    for (const k of ['bereiche', 'ausblenden', 'tor']) {
+    for (const k of ['bereiche', 'ausblenden', 'tor', 'kameras_in']) {
       if (c[k] !== undefined && !Array.isArray(c[k])) throw new Error(`„${k}“ muss eine Liste sein.`);
     }
     this._config = c;
@@ -354,7 +373,8 @@ class RaumDashboard extends HTMLElement {
       case 'cover': return TORE.includes(k) || (!k && istTor(s.attributes.friendly_name || id)) ? 'tor' : 'rollladen';
       case 'climate': return 'klima';
       case 'media_player': return 'medien';
-      case 'lock': case 'alarm_control_panel': case 'camera': return 'sicherheit';
+      case 'camera': return 'kameras';
+      case 'lock': case 'alarm_control_panel': return 'sicherheit';
       case 'binary_sensor': return SICHER_KLASSEN.includes(k) ? 'sicherheit' : null;
       case 'switch': case 'fan': return 'geraete';
       case 'sensor': return SENSOR_KLASSEN.includes(k) ? 'sensoren' : null;
@@ -376,6 +396,11 @@ class RaumDashboard extends HTMLElement {
       const b = this._bereich(id);
       rein(ALLE, k, id);
       if (b) rein(b, k, id);
+    }
+    const kin = this._config.kameras_in;
+    for (const a of Object.values(h.areas || {})) {
+      if (!raeume[ALLE].kameras || !(kin ? kin.includes(a.name) || kin.includes(a.area_id) : KAMERA_RAUM.test(a.name))) continue;
+      (raeume[a.area_id] ||= {}).kameras = [...raeume[ALLE].kameras];
     }
     for (const r of Object.values(raeume)) {
       for (const l of Object.values(r)) l.sort((a, b) => this._name(a).localeCompare(this._name(b), 'de', { numeric: true }));
@@ -511,7 +536,40 @@ class RaumDashboard extends HTMLElement {
     if (fokus) {
       [...r.querySelectorAll('button,input')].find((n) => n.dataset.a === fokus[0] && n.dataset.e === fokus[1] && n.dataset.v === fokus[2])?.focus({ preventScroll: true });
     }
+    this._kameraBilder();
     if (this._zeigen) this._mitte();
+  }
+
+  /* Standbilder einsetzen und auffrischen, solange die Kamera-Seite offen ist. Das Livebild öffnet Home Assistant. */
+  _kameraBilder() {
+    const plaetze = [...this.shadowRoot.querySelectorAll('[data-kam]')];
+    if (!plaetze.length) { clearInterval(this._kamUhr); this._kamUhr = null; return; }
+    for (const n of plaetze) {
+      const id = n.dataset.kam;
+      let b = this._kamBild[id];
+      if (!b) {
+        b = this._kamBild[id] = new Image();
+        b.alt = '';
+        b.className = 'weg';
+        b.onload = () => { b.className = ''; };
+        b.onerror = () => { b.className = 'weg'; };
+      }
+      n.append(b);
+      if (!b.src) this._kameraLaden(id);
+    }
+    if (!this._kamUhr) {
+      plaetze.forEach((n) => this._kameraLaden(n.dataset.kam));
+      this._kamUhr = setInterval(() => {
+        if (document.hidden) return;
+        this.shadowRoot.querySelectorAll('[data-kam]').forEach((n) => this._kameraLaden(n.dataset.kam));
+      }, 10000);
+    }
+  }
+
+  _kameraLaden(id) {
+    const u = this._hass.states[id]?.attributes.entity_picture;
+    if (!u) return;
+    this._kamBild[id].src = u.startsWith('data:') ? u : `${u}${u.includes('?') ? '&' : '?'}zeit=${Date.now()}`;
   }
 
   _mitte() {
@@ -587,6 +645,7 @@ class RaumDashboard extends HTMLElement {
     switch (k) {
       case 'licht': case 'geraete': return an ? `${an} an` : 'Alles aus';
       case 'rollladen': { const auf = da.filter((i) => !['closed', 'unknown'].includes(st[i].state)).length; return auf === da.length ? 'Offen' : auf ? `${auf} offen` : 'Geschlossen'; }
+      case 'kameras': return ids.length === 1 ? '1 Kamera' : `${ids.length} Kameras`;
       case 'tor': { if (ids.length === 1) return this._torStand(ids[0]).text; const o = da.filter((i) => this._torStand(i).offen).length; return o ? `${o} offen` : `${ids.length} Tore`; }
       case 'klima': { const t = da.map((i) => this._soll(i)).filter((v) => v !== null); return t.length === 1 ? `Soll ${this._zahl(t[0])}°` : t.length ? `${t.length} Regler` : 'Aus'; }
       case 'medien': { const s = da.filter((i) => st[i].state === 'playing').length; return s ? `${s} läuft` : an ? `${an} an` : 'Aus'; }
@@ -673,6 +732,7 @@ class RaumDashboard extends HTMLElement {
         return zeile(this._knopf('schalten', id, this._icon(id), `${n} ${an ? 'ausschalten' : 'einschalten'}`, an ? 'an' : '', dis) + kopf(an ? 'An' : s.state === 'unknown' ? 'Zustand unbekannt' : 'Aus'),
           dimmbar && !aus ? this._regler('hell', id, h, `${n}: Helligkeit`, '#ffd479') : '');
       }
+      if (kat.id === 'kameras') return `<button class="b c" data-a="info" data-e="${esc(id)}"><div data-kam="${esc(id)}"><span>${aus ? 'Kamera nicht erreichbar' : 'Kein Bild'}</span></div><b>${esc(n)}</b><small>${esc(aus ? 'Nicht verfügbar' : 'Antippen für das Livebild')}</small></button>`;
       if (kat.id === 'tor') return zeile(kopf(this._torStand(id).text) + this._torKnoepfe(id));
       if (kat.id === 'rollladen') {
         const p = num(a.current_position);
