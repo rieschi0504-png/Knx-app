@@ -1,4 +1,4 @@
-/* Raum-Dashboard 1.8 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
+/* Raum-Dashboard 1.9 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
 const ALLE = "__haus__";
 const KATEGORIEN = [
   { id: "licht", name: "Licht", bild: "lampen" },
@@ -36,6 +36,8 @@ const ANSAGEN = [
   ["Mit Wetter", "Es ist {uhrzeit}. Draußen sind es {temperatur} Grad."]
 ];
 const DURCHSAGEN = ["Essen ist fertig!", "Kommt mal bitte!", "Wir müssen los!", "Schlafenszeit!"];
+const SENDER_TIPPS = ["MDR", "NDR", "radio SAW", "Radio Brocken", "Deutschlandfunk", "Rock Antenne", "80er", "Weihnachten"];
+const MEDIEN_TEXT = { off: "Aus", standby: "Aus", idle: "Bereit", on: "An", playing: "Läuft", paused: "Pause", buffering: "Lädt …", unavailable: "Nicht verfügbar", unknown: "Unbekannt" };
 const GONG_ID = "raum_gong";
 const DURCHSAGE_ID = "raum_durchsage";
 const GONG_FASSUNG = 2;
@@ -209,6 +211,15 @@ const BILDER = {
     ${d.an ? `<rect x="7" y="25" width="106" height="60" fill="url(#fh)"/><circle cx="90" cy="38" r="6" fill="#fff6d0"/>
     <path d="M7 85V62l20-18 14 13 18-22 24 27 12-9 18 17v15z" fill="#38577a"/><path d="M59 35l24 27-10-3-7 6-6-10-8 6-6-10z" fill="#fff"/>
     <path d="M7 85V74q26-9 53 0t53-3v14z" fill="#1d3a52"/>` : `<rect x="7" y="25" width="106" height="60" fill="#0a0b0e"/><path d="M7 25h58L31 85H7z" fill="#fff" opacity=".06"/>`}`),
+  lautsprecher: (d) => svg(`
+    <defs><linearGradient id="lk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfbfd"/><stop offset="1" stop-color="#bcc3d0"/></linearGradient>
+    <radialGradient id="lm" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#5b6377"/><stop offset="1" stop-color="#171b26"/></radialGradient></defs>
+    <ellipse cx="60" cy="110" rx="34" ry="4" fill="#0003"/>
+    <rect x="29" y="12" width="62" height="96" rx="15" fill="url(#lk)"/><rect x="35" y="22" width="50" height="78" rx="10" fill="#2a3040"/>
+    <circle cx="60" cy="39" r="9" fill="url(#lm)" stroke="#4a5266" stroke-width="2"/>
+    <circle cx="60" cy="74" r="20" fill="url(#lm)" stroke="#4a5266" stroke-width="2.5"/><circle cx="60" cy="74" r="7" fill="#0e121b"/>
+    <circle cx="60" cy="17" r="1.8" fill="${d.an ? "#5fd08a" : "#9aa1af"}"/>
+    ${d.an ? '<path d="M19 48q-8 12 0 25M101 48q8 12 0 25M10 40q-12 20 0 41M110 40q12 20 0 41" fill="none" stroke="#ffe49a" stroke-width="3" stroke-linecap="round"/>' : ""}`),
   gong: (d) => svg(`
     <defs><linearGradient id="go"><stop offset="0" stop-color="${d.an ? "#c98a1f" : "#8d94a3"}"/><stop offset=".35" stop-color="${d.an ? "#ffe49a" : "#eef0f4"}"/><stop offset="1" stop-color="${d.an ? "#c07f17" : "#8a91a1"}"/></linearGradient></defs>
     <ellipse cx="60" cy="110" rx="34" ry="4" fill="#0003"/>
@@ -322,7 +333,15 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .j li .griff{width:48px;height:56px;display:grid;place-items:center;touch-action:none;cursor:grab;flex:none}
 .j li button{width:44px;height:44px;min-height:0;display:grid;place-items:center;background:none;box-shadow:none;flex:none}
 .u .ja{background:var(--an);color:#2b2f3a;box-shadow:inset 0 -3px 0 #d9ab4a}
-.G{display:grid;gap:14px}.G .b{padding:16px 14px 20px}.G h3{margin:0 4px 10px;font-size:16px}.G .b>p{margin:10px 4px 0;font-size:14px;line-height:1.45;color:#dde2ee}
+.G{display:grid;gap:14px}.G .b{padding:16px 14px 20px}.M .mk{align-items:center}.M .cover{width:64px;height:64px;border-radius:16px;background:var(--o) center/cover;display:grid;place-items:center;flex:none;--mdc-icon-size:32px}
+.M .tasten{justify-content:center;gap:16px;padding-top:12px}.M .tasten .o{width:54px;height:54px}.M .F{margin:12px 4px 0}.M .C{margin:12px 2px 0}.M .stat{margin:10px 6px 0;font-size:14px;color:#dde2ee}
+.M label{flex:1}.M>.lz{padding-top:6px}
+.mb ol li{height:auto;min-height:56px}.mb li>button:first-child{flex:1;display:flex;align-items:center;justify-content:flex-start;gap:12px;height:auto;min-height:56px;padding:6px 4px 6px 10px;text-align:left;font-weight:500;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.mb li img,.mb li .bi{width:40px;height:40px;border-radius:10px;flex:none;object-fit:cover;background:#2b374f;display:grid;place-items:center}.mb li .stern.on{color:var(--an)}
+.mb .zu{display:flex;align-items:center;gap:8px;margin-bottom:10px}.mb .zu b{flex:1;margin:0;font-size:19px}.mb .zu button{width:44px;height:44px;min-height:0;display:grid;place-items:center;background:var(--o);box-shadow:none;flex:none}
+.u .mb{height:min(720px,100%)}.mb ol{flex:1;align-content:start;margin:10px 0 0}.mb .C{grid-template-columns:1fr 1fr}.mb .C button{min-height:44px;border-radius:14px;background:var(--o);box-shadow:none;font-size:15px;font-weight:500}.mb .C button.on{background:var(--an)}.mb .tipps{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:10px;flex:none}.mb .tipps button{flex:none;min-height:38px;padding:4px 14px 6px;border-radius:19px;background:var(--o);box-shadow:none;font-size:14px;font-weight:500}
+.mb p{margin:10px 6px 0!important}.mb .F .o{width:48px;height:48px;min-height:0;border-radius:50%}
+.G h3{margin:0 4px 10px;font-size:16px}.G .b>p{margin:10px 4px 0;font-size:14px;line-height:1.45;color:#dde2ee}
 .G .kopf{display:flex;align-items:center;gap:14px}.G .kopf svg{width:74px;height:74px;flex:none;overflow:visible}.G .kopf div{flex:1}.G .kopf b{display:block;font-size:19px;line-height:1.2}.G .kopf small{font-size:14px;color:#dde2ee}
 .C{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px}
 .C button,.T{min-height:48px;padding:7px 12px 9px;border-radius:16px;background:var(--o);font-size:15px;font-weight:500;line-height:1.2;display:flex;align-items:center;gap:9px;text-align:left;overflow-wrap:anywhere}
@@ -360,6 +379,7 @@ class RaumDashboard extends HTMLElement {
     this._tab = "start";
     this._ziel = {};
     this._ids = [];
+    this._sender = [];
     this._g = null;
     this._kamBild = {};
     this._ordnung = [];
@@ -377,9 +397,10 @@ class RaumDashboard extends HTMLElement {
       if (e.target.matches("select, input[type=text]")) setTimeout(() => this._zeichnen(), 60);
     });
     r.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && (this._frage || this._sort)) {
+      if (e.key === "Escape" && (this._frage || this._sort || this._mb)) {
         this._frage = null;
         this._sort = false;
+        this._mb = null;
         this._zeichnen();
       }
     });
@@ -618,6 +639,8 @@ class RaumDashboard extends HTMLElement {
     var _a, _b;
     if (!this._hass || !this._config || this._belegt) return;
     if ((_a = this.shadowRoot.activeElement) == null ? void 0 : _a.matches("select, input[type=text]")) return;
+    if (this._mb && !this._mbNeu && this.shadowRoot.querySelector(".mb")) return;
+    this._mbNeu = false;
     if (this._sort && this.shadowRoot.querySelector(".j")) return;
     this._einlesen();
     const raum = this._raeume.find((r2) => r2.id === this._raum);
@@ -625,7 +648,7 @@ class RaumDashboard extends HTMLElement {
     const kats = KATEGORIEN.filter((k) => {
       var _a2;
       return (_a2 = inh[k.id]) == null ? void 0 : _a2.length;
-    });
+    }).map((k) => k.id === "medien" && !inh.medien.some((i) => this._istTv(i)) ? { ...k, bild: "lautsprecher" } : k);
     if (this._tab !== "start" && !kats.some((k) => k.id === this._tab)) this._tab = "start";
     const personen = Object.keys(this._hass.states).filter((i) => dom(i) === "person");
     if (this._frage && !this._hass.states[this._frage.id]) this._frage = null;
@@ -638,7 +661,7 @@ class RaumDashboard extends HTMLElement {
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : "Übersicht"}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? "on" : ""}" ${t.id === this._tab ? 'aria-current="true"' : ""}><span>${BILDER[t.bild](this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join("")}</nav>
       <main>${(kat == null ? void 0 : kat.id) === "gong" ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
-    </div>${this._frage ? this._frageHtml() : ""}${this._sort ? this._sortHtml() : ""}</div>`;
+    </div>${this._frage ? this._frageHtml() : ""}${this._sort ? this._sortHtml() : ""}${this._mb ? this._mbHtml() : ""}</div>`;
     const r = this.shadowRoot;
     const pos = [...r.querySelectorAll(".s")].map((n) => n.scrollLeft);
     const f = r.activeElement;
@@ -717,7 +740,8 @@ class RaumDashboard extends HTMLElement {
     const ids = inh[k] || [];
     const st = this._hass.states;
     if (k === "gong") return { an: this._gongLaeuft() };
-    if (k === "licht" || k === "medien") return { an: ids.some((i) => this._an(i)) };
+    if (k === "licht") return { an: ids.some((i) => this._an(i)) };
+    if (k === "medien") return { an: ids.some((i) => this._mAn(i)) };
     if (k === "sicherheit") return { aktiv: ids.some((i) => this._an(i)) };
     if (k === "tor") return { pos: this._torStand(ids[0]).pos };
     if (k === "rollladen") {
@@ -791,8 +815,10 @@ class RaumDashboard extends HTMLElement {
         return t.length === 1 ? `Soll ${this._zahl(t[0])}°` : t.length ? `${t.length} Regler` : "Aus";
       }
       case "medien": {
+        if (ids.length === 1) return MEDIEN_TEXT[st[ids[0]].state] || "An";
         const s = da.filter((i) => st[i].state === "playing").length;
-        return s ? `${s} läuft` : an ? `${an} an` : "Aus";
+        const m = da.filter((i) => this._mAn(i)).length;
+        return s ? `${s} läuft` : m ? `${m} an` : "Aus";
       }
       case "sicherheit":
         return an ? `${an} aktiv` : "Alles ruhig";
@@ -810,11 +836,22 @@ class RaumDashboard extends HTMLElement {
     const schalt = (l, kl) => l.map((i) => this._knopf("schalten", i, this._icon(i), this._name(i, rn), this._an(i) ? kl : "", fort(st[i]) ? "disabled" : ""));
     const info = (l, kl) => l.map((i) => this._knopf("info", i, this._icon(i), this._name(i, rn), this._an(i) ? kl : ""));
     if (k === "geraete") return schalt(ids.slice(0, 3), "an").join("");
-    if (k === "licht" || k === "medien") {
+    if (k === "medien") {
+      const mehr = this._knopf("tab", "", "mdi:tune-variant", "Medien bedienen", "", 'data-v="medien"');
+      if (ids.length > 1) {
+        const an = ids.some((i2) => this._mAn(i2));
+        return (an ? this._knopf("alle", "", "mdi:power", "Alles aus", "an", 'data-v="medien"') : mehr) + ids.slice(0, 2).map((i2) => this._knopf("mpower", i2, this._icon(i2), `${this._name(i2, rn)} ${this._mAn(i2) ? "ausschalten" : "einschalten"}`, this._mAn(i2) ? "an" : "", fort(st[i2]) ? "disabled" : "")).join("");
+      }
+      const i = ids[0];
+      const dis = fort(st[i]) ? "disabled" : "";
+      const laeuft = ["playing", "paused"].includes(st[i].state);
+      return this._knopf("mpower", i, "mdi:power", this._mAn(i) ? "Ausschalten" : "Einschalten", this._mAn(i) ? "an" : "", dis) + (laeuft && st[i].attributes.supported_features & 1 ? this._knopf("dienst", i, st[i].state === "playing" ? "mdi:pause" : "mdi:play", st[i].state === "playing" ? "Pause" : "Weiter", "", 'data-v="media_player.media_play_pause"') : st[i].attributes.supported_features & 512 ? this._knopf("mradio", i, "mdi:radio", this._sender.length ? `${this._sender[0].name} spielen` : "Radiosender wählen", "", dis) : "") + mehr;
+    }
+    if (k === "licht") {
       const an = ids.some((i) => this._an(i));
-      const zu = k === "medien" || haus;
+      const zu = haus;
       const oben = this._knopf("alle", "", "mdi:power", an || zu ? "Alles aus" : "Alles an", an ? "an" : "", `data-v="${k}" ${!an && zu ? "disabled" : ""}`);
-      return [oben, ...k === "medien" ? info(ids.slice(0, 2), "an") : schalt(ids.slice(0, 2), "an")].join("");
+      return [oben, ...schalt(ids.slice(0, 2), "an")].join("");
     }
     if (k === "rollladen") {
       return this._knopf("rollen", "", "mdi:arrow-up", "Alle öffnen", "", 'data-v="open_cover"') + this._knopf("rollen", "", "mdi:stop", "Alle stoppen", "", 'data-v="stop_cover"') + this._knopf("rollen", "", "mdi:arrow-down", "Alle schließen", "", 'data-v="close_cover"');
@@ -895,16 +932,138 @@ class RaumDashboard extends HTMLElement {
         const t = [ist !== null ? `Ist ${this._zahl(ist)}°` : "", a.hvac_action === "heating" ? "heizt" : s.state === "off" ? "aus" : ""].filter(Boolean).join(", ");
         return zeile(symbol(a.hvac_action === "heating" ? "wa" : "") + kopf(t || "Bereit") + (soll !== null ? `${this._knopf("grad", id, "mdi:minus", `${n} kälter`, "", `data-v="-1" ${dis}`)}<span class="v">${this._zahl(soll)}°</span>${this._knopf("grad", id, "mdi:plus", `${n} wärmer`, "", `data-v="1" ${dis}`)}` : ""));
       }
-      if (kat.id === "medien") {
-        const v = num(a.volume_level);
-        const spielt = s.state === "playing";
-        return zeile(
-          symbol(an ? "an" : "") + kopf([a.media_title, a.media_artist].filter(Boolean).join(" – ") || (s.state === "paused" ? "Pause" : an ? "An" : "Aus")) + (spielt || s.state === "paused" ? this._knopf("dienst", id, spielt ? "mdi:pause" : "mdi:play", spielt ? "Pause" : "Weiter", "", 'data-v="media_player.media_play_pause"') : "") + (a.supported_features & 384 ? this._knopf("dienst", id, "mdi:power", an ? "Ausschalten" : "Einschalten", "", `data-v="media_player.${s.state === "off" ? "turn_on" : "turn_off"}" ${dis}`) : ""),
-          v !== null && an ? this._regler("laut", id, Math.round(v * 100), `${n}: Lautstärke`, "#fff") : ""
-        );
-      }
+      if (kat.id === "medien") return this._spielerHtml(id, n, ort);
       return zeile(symbol(kat.id === "sicherheit" && an ? "wa" : "") + (kat.id === "sensoren" ? kopf("") + `<span class="v">${esc(weg(s) ? "–" : this._wert(id))}</span>` : kopf(this._wert(id))));
     }).join("")}</section>`;
+  }
+  /* ---------- Medien ---------- */
+  _istTv(i) {
+    const x = this._hass.states[i];
+    return x.attributes.device_class === "tv" || /(^|[^a-z])tv([^a-z]|$)|fernseh/i.test(`${x.attributes.friendly_name} ${i}`);
+  }
+  _mAn(i) {
+    var _a, _b;
+    return !["off", "standby", "unavailable", "unknown"].includes((_b = (_a = this._hass.states[i]) == null ? void 0 : _a.state) != null ? _b : "off");
+  }
+  /* Erst einschalten, dann weiter: Aus dem Ruhezustand nehmen viele Lautsprecher sonst nichts an */
+  async _mEin(i) {
+    if (this._mAn(i) || !(this._hass.states[i].attributes.supported_features & 128)) return;
+    this._mMeldung(i, "Wird eingeschaltet …");
+    await this._dienst("media_player", "turn_on", { entity_id: i });
+    await this._mWarten(() => this._mAn(i));
+    await new Promise((f) => setTimeout(f, 500));
+    this._mFertig();
+  }
+  async _mWarten(ob) {
+    for (let n = 0; n < 25 && !ob(); n++) await new Promise((f) => setTimeout(f, 400));
+  }
+  _mFertig() {
+    clearTimeout(this._mUhr);
+    this._mText = null;
+    if (this._mb) this._mbNeu = true;
+    this._zeichnen();
+  }
+  _mMeldung(i, text) {
+    this._mText = { i, text };
+    if (this._mb) this._mbNeu = true;
+    this._zeichnen();
+    clearTimeout(this._mUhr);
+    this._mUhr = setTimeout(() => this._mFertig(), 12e3);
+  }
+  async _mSpielen(i, m) {
+    var _a;
+    await this._mEin(i);
+    this._mMeldung(i, `${m.name} wird gestartet …`);
+    await this._dienst("media_player", "play_media", { entity_id: i, media_content_id: m.id, media_content_type: m.typ || "music" });
+    await new Promise((f) => setTimeout(f, 1500));
+    await this._mWarten(() => {
+      var _a2;
+      return ((_a2 = this._hass.states[i]) == null ? void 0 : _a2.state) === "playing";
+    });
+    if (((_a = this._hass.states[i]) == null ? void 0 : _a.state) === "playing") this._mFertig();
+    else this._mMeldung(i, `${m.name} startet nicht. Manche Sender kann dieses Gerät nicht abspielen, probier einen anderen.`);
+  }
+  _spielerHtml(id, n, ort) {
+    var _a;
+    const s = this._hass.states[id];
+    const a = s.attributes;
+    const f = a.supported_features || 0;
+    const weg_ = fort(s);
+    const an = this._mAn(id);
+    const v = num(a.volume_level);
+    const titel = [a.media_title, a.media_artist].filter(Boolean).join(" – ");
+    const lage = [ort, MEDIEN_TEXT[s.state] || s.state, an && a.source].filter(Boolean).join(" · ");
+    const bild = an && a.entity_picture && !/["'()\\]/.test(a.entity_picture) ? `style="background-image:url('${esc(a.entity_picture)}')"` : "";
+    const taste = (bit, dienst, icon, t, kl = "") => f & bit ? this._knopf("dienst", id, icon, t, kl, `data-v="media_player.${dienst}"`) : "";
+    const spielt = s.state === "playing" || s.state === "buffering";
+    const tasten = an ? taste(16, "media_previous_track", "mdi:skip-previous", "Zurück") + (f & 1 && spielt ? taste(1, "media_pause", "mdi:pause", "Pause", "an") : f & 4096 && spielt ? taste(4096, "media_stop", "mdi:stop", "Stopp", "an") : taste(16384, "media_play", "mdi:play", "Abspielen")) + taste(32, "media_next_track", "mdi:skip-next", "Weiter") : "";
+    const auswahl = (key, liste, jetzt, t) => (liste == null ? void 0 : liste.length) > 1 ? `<div class="F">${t}<select data-a="${key}" data-e="${esc(id)}" aria-label="${t}">${liste.includes(jetzt) ? "" : '<option value="" selected>Bitte wählen</option>'}${liste.map((x) => `<option ${x === jetzt ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>` : "";
+    return `<article class="b e M"><div class="mk"><button class="cover" data-a="info" data-e="${esc(id)}" aria-label="${esc(n)}: Details" ${bild}>${bild ? "" : `<ha-icon icon="${esc(this._icon(id))}"></ha-icon>`}</button>
+      <button class="f" data-a="info" data-e="${esc(id)}"><b>${esc(titel || n)}</b><small>${esc(titel ? `${n} · ${lage}` : lage)}</small></button>
+      ${f & 384 ? this._knopf("mpower", id, "mdi:power", `${n} ${an ? "ausschalten" : "einschalten"}`, an ? "an" : "", weg_ ? "disabled" : "") : ""}</div>
+      ${weg_ ? '<p class="stat">Das Gerät antwortet nicht. Prüfe Strom und WLAN.</p>' : ""}
+      ${tasten ? `<div class="tasten">${tasten}</div>` : ""}
+      ${an && v !== null && f & 4 ? `<div class="lz">${f & 8 ? this._knopf("mstumm", id, a.is_volume_muted ? "mdi:volume-off" : "mdi:volume-high", a.is_volume_muted ? "Ton an" : "Stumm", a.is_volume_muted ? "wa" : "") : ""}${this._regler("laut", id, Math.round(v * 100), `${n}: Lautstärke`, "#fff")}</div>` : an && f & 1024 ? `<div class="tasten">${this._knopf("dienst", id, "mdi:volume-minus", "Leiser", "", 'data-v="media_player.volume_down"')}${this._knopf("dienst", id, "mdi:volume-plus", "Lauter", "", 'data-v="media_player.volume_up"')}</div>` : ""}
+      ${weg_ ? "" : (f & 2048 ? auswahl("mquelle", a.source_list, a.source, "Quelle") : "") + (an && f & 65536 ? auswahl("mklang", a.sound_mode_list, a.sound_mode, "Klang") : "")}
+      ${!weg_ && f & 512 && !this._istTv(id) ? `<div class="C">${this._sender.map((x, i) => `<button data-a="msender" data-e="${esc(id)}" data-v="${i}"><ha-icon icon="mdi:star"></ha-icon>${esc(x.name)}</button>`).join("")}<button data-a="mb" data-e="${esc(id)}"><ha-icon icon="mdi:radio"></ha-icon>Radio &amp; Musik wählen</button></div>` : ""}
+      ${((_a = this._mText) == null ? void 0 : _a.i) === id ? `<p class="stat" role="status">${esc(this._mText.text)}</p>` : ""}</article>`;
+  }
+  /* Auswahlfenster für Radiosender und Musik */
+  _mbHtml() {
+    var _a, _b, _c;
+    const m = this._mb;
+    const radio = m.art === "radio";
+    const teile = ((_a = this._hass.config) == null ? void 0 : _a.components) || [];
+    const geht = !!(this._hass.states[m.i].attributes.supported_features & 131072);
+    const zeilen = m.liste.slice(0, 150).map((x, i) => {
+      const fav = this._sender.some((y) => y.id === x.media_content_id);
+      const bild = /^(https?:|\/)/.test(x.thumbnail || "") ? `<img src="${esc(x.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="bi"><ha-icon icon="${x.can_expand && !x.can_play ? "mdi:folder-outline" : "mdi:music"}"></ha-icon></span>`;
+      return `<li><button data-a="mbw" data-v="${i}">${bild}${esc(x.title)}</button>${x.can_play && !/^list:/.test(x.media_content_id) ? `<button class="stern ${fav ? "on" : ""}" data-a="mbstern" data-v="${i}" aria-pressed="${fav}" aria-label="${esc(x.title)} ${fav ? "aus Favoriten entfernen" : "als Favorit merken"}"><ha-icon icon="${fav ? "mdi:star" : "mdi:star-outline"}"></ha-icon></button>` : ""}${x.can_play && x.can_expand ? `<button data-a="mbauf" data-v="${i}" aria-label="${esc(x.title)} öffnen"><ha-icon icon="mdi:chevron-right"></ha-icon></button>` : ""}</li>`;
+    }).join("");
+    const fehlt = radio && !teile.includes("radio_browser");
+    return `<div class="u" role="dialog" aria-modal="true" aria-labelledby="mbt"><div class="b j mb">
+      <div class="zu">${m.pfad.length > 1 ? '<button data-a="mbzurueck" aria-label="Zurück"><ha-icon icon="mdi:arrow-left"></ha-icon></button>' : ""}<b id="mbt">${esc(m.pfad.length > 1 ? m.pfad[m.pfad.length - 1].titel : "Radio & Musik")}</b><button data-a="mbzu" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button></div>
+      ${geht && m.pfad.length < 2 ? `<div class="C"><button data-a="mbart" data-v="radio" class="${radio ? "on" : ""}">Radiosender</button><button data-a="mbart" data-v="geraet" class="${radio ? "" : "on"}">Vom Gerät</button></div>` : ""}
+      ${fehlt ? '<p>Für die Sendersuche fehlt in Home Assistant noch „Radio Browser“ (kostenlos).</p><div class="C" style="margin-top:10px"><button data-a="gehe" data-v="/_my_redirect/config_flow_start?domain=radio_browser">Hinzufügen</button></div>' : radio ? `<div class="F"><input type="text" data-a="mbsuche" value="${esc(m.suche)}" placeholder="Sender suchen" aria-label="Sender suchen" enterkeyhint="search">${this._knopf("mbsuchen", "", "mdi:magnify", "Suchen", "an")}</div><div class="tipps">${SENDER_TIPPS.map((t) => `<button data-a="mbtipp" data-v="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
+      ${m.text || ((_b = this._mText) == null ? void 0 : _b.i) === m.i ? `<p role="status">${esc(((_c = this._mText) == null ? void 0 : _c.i) === m.i ? this._mText.text : m.text)}</p>` : ""}<ol>${zeilen}</ol></div></div>`;
+  }
+  _mbZeigen(neu) {
+    if (!this._mb) return;
+    Object.assign(this._mb, neu);
+    this._mbNeu = true;
+    this._zeichnen();
+  }
+  async _mbSuchen(text) {
+    const m = this._mb;
+    if (!text) return;
+    this._mbZeigen({ suche: text, liste: [], text: "Suche läuft …" });
+    let l = [];
+    try {
+      const a = await this._hass.callWS({ type: "media_source/search_media", media_content_id: "media-source://radio_browser", search_query: text });
+      l = a.result || [];
+    } catch (_) {
+      try {
+        this._deutsch || (this._deutsch = (await this._hass.callWS({ type: "media_source/browse_media", media_content_id: "media-source://radio_browser/country/DE" })).children || []);
+        l = this._deutsch.filter((x) => x.title.toLowerCase().includes(text.toLowerCase()));
+      } catch (e) {
+        if (this._mb === m) this._mbZeigen({ text: `Die Suche klappt gerade nicht: ${(e == null ? void 0 : e.message) || "keine Verbindung"}` });
+        return;
+      }
+    }
+    if (this._mb === m && m.suche === text) this._mbZeigen({ liste: l, text: l.length ? "" : "Kein Sender gefunden." });
+  }
+  async _mbOeffnen(ziel, zurueck) {
+    var _a;
+    const m = this._mb;
+    if (!zurueck) m.pfad.push(ziel);
+    this._mbZeigen({ liste: [], text: "Wird geladen …" });
+    try {
+      if (!/^media-source:/.test(ziel.id || "")) await this._mEin(m.i);
+      const a = await this._hass.callWS({ type: "media_player/browse_media", entity_id: m.i, ...ziel.id ? { media_content_id: ziel.id, media_content_type: ziel.typ || "" } : {} });
+      if (this._mb === m && m.pfad[m.pfad.length - 1] === ziel) this._mbZeigen({ liste: a.children || [], text: ((_a = a.children) == null ? void 0 : _a.length) ? "" : "Hier ist nichts." });
+    } catch (e) {
+      if (this._mb === m) this._mbZeigen({ text: `Das ließ sich nicht öffnen: ${(e == null ? void 0 : e.message) || "unbekannter Fehler"}` });
+    }
   }
   /* ---------- Gong & Ansage ---------- */
   _gongEnt() {
@@ -1328,10 +1487,14 @@ class RaumDashboard extends HTMLElement {
   }
   /* ---------- Räume sortieren ---------- */
   async _ordnungLaden() {
-    var _a;
     try {
       const d = await this._hass.callWS({ type: "frontend/get_user_data", key: "raum_dashboard" });
-      const o = (_a = d == null ? void 0 : d.value) == null ? void 0 : _a.reihenfolge;
+      this._daten = (d == null ? void 0 : d.value) || {};
+      if (Array.isArray(this._daten.sender)) {
+        this._sender = this._daten.sender;
+        this._zeichnen();
+      }
+      const o = this._daten.reihenfolge;
       if (!Array.isArray(o) || o.join() === this._ordnung.join()) return;
       this._ordnung = o;
       this._zeigen = true;
@@ -1345,10 +1508,17 @@ class RaumDashboard extends HTMLElement {
       localStorage.setItem("raum-dashboard-ordnung", JSON.stringify(ids));
     } catch (_) {
     }
-    try {
-      await this._hass.callWS({ type: "frontend/set_user_data", key: "raum_dashboard", value: { reihenfolge: ids } });
-    } catch (e) {
+    if (!await this._datenSpeichern({ reihenfolge: ids })) {
       this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: "Die Reihenfolge ist nur auf diesem Gerät gespeichert." }, bubbles: true, composed: true }));
+    }
+  }
+  async _datenSpeichern(neu) {
+    this._daten = { ...this._daten || {}, ...neu };
+    try {
+      await this._hass.callWS({ type: "frontend/set_user_data", key: "raum_dashboard", value: this._daten });
+      return true;
+    } catch (_) {
+      return false;
     }
   }
   _sortHtml() {
@@ -1408,7 +1578,7 @@ class RaumDashboard extends HTMLElement {
       this._wischEnde(false);
       return;
     }
-    this._wisch = rand || this._frage || this._sort || e.target.closest(".s, input") ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
+    this._wisch = rand || this._frage || this._sort || this._mb || e.target.closest(".s, input") ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
   }
   _wischZug(e) {
     const w = this._wisch;
@@ -1479,7 +1649,7 @@ class RaumDashboard extends HTMLElement {
     }, 600);
   }
   _klick(e) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
     const b = e.target.closest("button[data-a]");
     clearTimeout(this._halten);
     this._belegt = false;
@@ -1503,8 +1673,72 @@ class RaumDashboard extends HTMLElement {
         if (id === "klang") this._vorhoeren(this._g.klang);
         this._gongMerken(id === "pause");
         break;
+      case "mpower":
+        if (this._mAn(id)) this._dienst("media_player", "turn_off", { entity_id: id });
+        else this._mEin(id);
+        break;
+      case "mstumm":
+        this._dienst("media_player", "volume_mute", { entity_id: id, is_volume_muted: !this._hass.states[id].attributes.is_volume_muted });
+        break;
+      case "mradio":
+        if (this._sender.length) {
+          this._mSpielen(id, this._sender[0]);
+          break;
+        }
+      // sonst Auswahl öffnen
+      // eslint-disable-next-line no-fallthrough
+      case "mb":
+        this._mb = { i: id, art: "radio", pfad: [{ titel: "Radio" }], liste: [], suche: "", text: "Tippe einen Vorschlag an oder suche deinen Sender." };
+        this._mbNeu = true;
+        this._zeichnen();
+        break;
+      case "msender":
+        this._mSpielen(id, this._sender[Number(v)]);
+        break;
+      case "mbzu":
+        this._mb = null;
+        this._zeichnen();
+        break;
+      case "mbart":
+        this._mb.art = v;
+        this._mb.pfad = [];
+        if (v === "radio") {
+          this._mb.pfad = [{ titel: "Radio" }];
+          this._mbZeigen({ liste: [], suche: "", text: "Tippe einen Vorschlag an oder suche deinen Sender." });
+        } else this._mbOeffnen({ titel: "Vom Gerät" });
+        break;
+      case "mbzurueck":
+        this._mb.pfad.pop();
+        this._mbOeffnen(this._mb.pfad[this._mb.pfad.length - 1], true);
+        break;
+      case "mbtipp":
+        this._mbSuchen(v);
+        break;
+      case "mbsuchen":
+        this._mbSuchen((_b = this.shadowRoot.querySelector("[data-a=mbsuche]")) == null ? void 0 : _b.value.trim());
+        break;
+      case "mbauf": {
+        const x = this._mb.liste[Number(v)];
+        this._mbOeffnen({ id: x.media_content_id, typ: x.media_content_type, titel: x.title });
+        break;
+      }
+      case "mbw": {
+        const x = this._mb.liste[Number(v)];
+        if (x.can_play) this._mSpielen(this._mb.i, { id: x.media_content_id, typ: x.media_content_type, name: x.title });
+        else if (x.can_expand) this._mbOeffnen({ id: x.media_content_id, typ: x.media_content_type, titel: x.title });
+        break;
+      }
+      case "mbstern": {
+        const x = this._mb.liste[Number(v)];
+        const da_ = this._sender.some((y) => y.id === x.media_content_id);
+        this._sender = da_ ? this._sender.filter((y) => y.id !== x.media_content_id) : [...this._sender, { id: x.media_content_id, typ: x.media_content_type, name: x.title.slice(0, 60) }].slice(-12);
+        this._datenSpeichern({ sender: this._sender });
+        this._mbNeu = true;
+        this._zeichnen();
+        break;
+      }
       case "stimme": {
-        const x = (_b = this._sListe) == null ? void 0 : _b[Number(v)];
+        const x = (_c = this._sListe) == null ? void 0 : _c[Number(v)];
         if (!x) break;
         Object.assign(this._g, { stimme: x.e, sprecher: x.v, weise: x.sp, sprache: x.l });
         this._stimmProbe(x);
@@ -1517,7 +1751,7 @@ class RaumDashboard extends HTMLElement {
       case "geigen":
         this._g.text = `${this._g.text} `;
         this._zeichnen();
-        (_c = this.shadowRoot.querySelector("[data-a=gtext]")) == null ? void 0 : _c.focus();
+        (_d = this.shadowRoot.querySelector("[data-a=gtext]")) == null ? void 0 : _d.focus();
         break;
       case "gbox": {
         const g = this._g || this._gEntwurf;
@@ -1563,8 +1797,8 @@ class RaumDashboard extends HTMLElement {
       case "hoch":
       case "runter": {
         const li = b.closest("li");
-        if (a === "hoch") (_d = li.previousElementSibling) == null ? void 0 : _d.before(li);
-        else (_e = li.nextElementSibling) == null ? void 0 : _e.after(li);
+        if (a === "hoch") (_e = li.previousElementSibling) == null ? void 0 : _e.before(li);
+        else (_f = li.nextElementSibling) == null ? void 0 : _f.after(li);
         li.scrollIntoView({ block: "nearest" });
         b.focus({ preventScroll: true });
         break;
@@ -1587,7 +1821,7 @@ class RaumDashboard extends HTMLElement {
         this._wechsel(v);
         break;
       case "tab":
-        (_f = this.shadowRoot.activeElement) == null ? void 0 : _f.blur();
+        (_g = this.shadowRoot.activeElement) == null ? void 0 : _g.blur();
         this._tab = v;
         this._zeigen = true;
         this._zeichnen();
@@ -1613,7 +1847,7 @@ class RaumDashboard extends HTMLElement {
         break;
       }
       case "alle": {
-        const an = da(v).filter((i) => this._an(i));
+        const an = da(v).filter((i) => v === "medien" ? this._mAn(i) : this._an(i));
         const l = an.length ? an : da(v);
         for (const d of new Set(l.map(dom))) this._dienst(d, an.length ? "turn_off" : "turn_on", { entity_id: l.filter((i) => dom(i) === d) });
         break;
@@ -1622,9 +1856,9 @@ class RaumDashboard extends HTMLElement {
         const at = this._hass.states[id].attributes;
         const schritt = num(at.target_temp_step) || 0.5;
         const roh = this._soll(id) + Number(v) * schritt;
-        const wert = Math.min((_g = at.max_temp) != null ? _g : 35, Math.max((_h = at.min_temp) != null ? _h : 5, Math.round(roh * 100) / 100));
+        const wert = Math.min((_h = at.max_temp) != null ? _h : 35, Math.max((_i = at.min_temp) != null ? _i : 5, Math.round(roh * 100) / 100));
         this._ziel[id] = { wert, zeit: Date.now() };
-        clearTimeout((_i = this._senden) == null ? void 0 : _i[id]);
+        clearTimeout((_j = this._senden) == null ? void 0 : _j[id]);
         (this._senden || (this._senden = {}))[id] = setTimeout(() => this._dienst("climate", "set_temperature", { entity_id: id, temperature: wert }), 500);
         setTimeout(() => this._zeichnen(), 4200);
         this._zeichnen();
@@ -1644,6 +1878,18 @@ class RaumDashboard extends HTMLElement {
   _gesetzt(e) {
     const { a, e: id } = e.target.dataset;
     if (a === "dtext") return;
+    if (a === "mquelle" || a === "mklang") {
+      const v = e.target.value;
+      e.target.blur();
+      if (v) this._mEin(id).then(() => a === "mquelle" ? this._dienst("media_player", "select_source", { entity_id: id, source: v }) : this._dienst("media_player", "select_sound_mode", { entity_id: id, sound_mode: v }));
+      return;
+    }
+    if (a === "mbsuche") {
+      const v = e.target.value.trim();
+      e.target.blur();
+      this._mbSuchen(v);
+      return;
+    }
     if (a === "gsel" || a === "gtext" || a === "galt") {
       const v = e.target.value;
       if (a === "gsel") this._g[id] = Number(v);
