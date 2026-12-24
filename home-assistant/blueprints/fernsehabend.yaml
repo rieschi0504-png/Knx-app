@@ -1,0 +1,109 @@
+blueprint:
+  name: Fernsehabend
+  author: SR
+  description: >-
+    Ein Tipp: Stehlampen an, Jalousien in die Fernsehstellung, Fernseher an.
+  domain: script
+  source_url: https://github.com/rieschi0504-png/knx-app/blob/home-assistant-dashboard/home-assistant/blueprints/fernsehabend.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    lampen:
+      name: Lampen, die angehen
+      description: Zum Beispiel die Stehlampen in der Stube.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [light, switch]
+    helligkeit:
+      name: Helligkeit
+      description: Gilt nur für dimmbare Lampen.
+      default: 40
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    lampen_aus:
+      name: Lampen, die ausgehen (freiwillig)
+      description: Zum Beispiel das Deckenlicht.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [light, switch]
+    jalousien:
+      name: Fernsehstellung der Jalousien
+      description: Deine vorhandene Fernsehfunktion, egal ob Szene, Skript, Taster oder Schalter.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [scene, script, button, input_button, switch, input_boolean]
+    fernseher:
+      name: Fernseher (freiwillig)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: media_player
+
+mode: single
+max_exceeded: silent
+icon: mdi:movie-open
+
+variables:
+  lampen: !input lampen
+  lampen_aus: !input lampen_aus
+  jalousien: !input jalousien
+  fernseher: !input fernseher
+  hell: "{{ lampen | select('match', 'light[.]') | list }}"
+  schalter: "{{ lampen | select('match', 'switch[.]') | list }}"
+  druecken: "{{ jalousien | select('match', '(input_)?button[.]') | list }}"
+  einschalten: "{{ jalousien | reject('match', '(input_)?button[.]') | list }}"
+  tv_aus: "{{ fernseher | select('is_state', ['off', 'standby', 'unavailable', 'unknown']) | list }}"
+
+sequence:
+  - if: "{{ einschalten | count > 0 }}"
+    then:
+      - action: homeassistant.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ einschalten }}"
+  - repeat:
+      for_each: "{{ druecken }}"
+      sequence:
+        - action: "{{ repeat.item.split('.')[0] }}.press"
+          continue_on_error: true
+          target:
+            entity_id: "{{ repeat.item }}"
+  - if: "{{ hell | count > 0 }}"
+    then:
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ hell }}"
+        data:
+          brightness_pct: !input helligkeit
+  - if: "{{ schalter | count > 0 }}"
+    then:
+      - action: switch.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ schalter }}"
+  - if: "{{ lampen_aus | count > 0 }}"
+    then:
+      - action: homeassistant.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ lampen_aus }}"
+  - if: "{{ tv_aus | count > 0 }}"
+    then:
+      - action: media_player.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ tv_aus }}"

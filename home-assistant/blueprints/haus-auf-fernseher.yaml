@@ -1,0 +1,49 @@
+blueprint:
+  name: Haus auf dem Fernseher
+  author: SR
+  description: >-
+    Schaltet den Samsung-Fernseher ein und öffnet dort den Internetbrowser. Er zeigt das
+    Dashboard, wenn du es dort als Startseite eingestellt hast.
+  domain: script
+  source_url: https://github.com/rieschi0504-png/knx-app/blob/home-assistant-dashboard/home-assistant/blueprints/haus-auf-fernseher.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    fernseher:
+      name: Fernseher
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: samsungtv
+    app:
+      name: App
+      description: Kennung des Samsung-Browsers. Nur ändern, wenn sich nichts öffnet.
+      default: org.tizen.browser
+      selector:
+        text:
+
+mode: single
+max_exceeded: silent
+icon: mdi:television-guide
+
+variables:
+  fernseher: !input fernseher
+  aus: "{{ states(fernseher) in ['off', 'standby', 'unavailable', 'unknown'] }}"
+
+sequence:
+  - if: "{{ aus }}"
+    then:
+      - action: media_player.turn_on
+        target:
+          entity_id: "{{ fernseher }}"
+      - wait_template: "{{ states(fernseher) not in ['off', 'standby', 'unavailable', 'unknown'] }}"
+        timeout: "00:00:40"
+        continue_on_timeout: false
+      - delay: "00:00:05"
+  - action: media_player.play_media
+    target:
+      entity_id: "{{ fernseher }}"
+    data:
+      media_content_type: app
+      media_content_id: !input app

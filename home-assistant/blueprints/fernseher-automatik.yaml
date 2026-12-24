@@ -1,0 +1,211 @@
+blueprint:
+  name: Fernseher-Automatik (Anruf, Klingel, alle weg)
+  author: SR
+  description: >-
+    Hält den Fernseher bei Anruf oder Klingeln an oder schaltet ihn stumm und
+    schaltet ihn aus, wenn niemand mehr zu Hause ist. Was du nicht brauchst, lässt du leer.
+  domain: automation
+  source_url: https://github.com/rieschi0504-png/knx-app/blob/home-assistant-dashboard/home-assistant/blueprints/fernseher-automatik.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    fernseher:
+      name: Fernseher
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+    handy:
+      name: Handy
+      description: Der Sensor „Telefonstatus“ (Phone state) aus der Home-Assistant-App.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+    handy_person:
+      name: Nur wenn diese Person zu Hause ist
+      description: Sonst hält der Film zu Hause an, wenn du unterwegs angerufen wirst.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: person
+    festnetz:
+      name: Festnetz
+      description: Der Anrufmonitor der FRITZ!Box.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+    klingel:
+      name: Türklingel
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [binary_sensor, event]
+    reaktion:
+      name: Was soll der Fernseher tun?
+      description: Pause passt für Streaming. Beim normalen Fernsehprogramm ist Stumm oft besser.
+      default: pause
+      selector:
+        select:
+          options:
+            - label: Pause
+              value: pause
+            - label: Stumm
+              value: stumm
+    weiter:
+      name: Nach dem Anruf von allein weiter
+      default: true
+      selector:
+        boolean:
+    licht:
+      name: Licht während des Anrufs heller (freiwillig)
+      description: Danach wird es wieder wie vorher.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    personen:
+      name: Ausschalten, wenn alle weg sind
+      description: Wähle alle, die im Haus wohnen. Der Fernseher geht 5 Minuten nach dem Letzten aus.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: person
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    id: handy
+    entity_id: !input handy
+    from: idle
+    to: [ringing, offhook]
+  - trigger: state
+    id: festnetz
+    entity_id: !input festnetz
+    from: idle
+    to: ringing
+  - trigger: state
+    id: klingel
+    entity_id: !input klingel
+    not_from: [unavailable, unknown]
+    not_to: ["off", unavailable, unknown]
+  - trigger: state
+    id: weg
+    entity_id: !input personen
+    from: home
+    for: "00:05:00"
+
+variables:
+  fernseher: !input fernseher
+  handy: !input handy
+  handy_person: !input handy_person
+  festnetz: !input festnetz
+  reaktion: !input reaktion
+  weiter: !input weiter
+  licht: !input licht
+  personen: !input personen
+
+conditions:
+  - "{{ states(fernseher) not in ['off', 'standby', 'unavailable', 'unknown'] }}"
+  - >-
+    {{ trigger.id != 'handy' or handy_person | count == 0
+       or handy_person | select('is_state', 'home') | list | count > 0 }}
+  - "{{ trigger.id != 'weg' or personen | select('is_state', 'home') | list | count == 0 }}"
+
+actions:
+  - if: "{{ trigger.id == 'weg' }}"
+    then:
+      - action: media_player.turn_off
+        target:
+          entity_id: "{{ fernseher }}"
+      - stop: Niemand mehr zu Hause
+
+  - if: "{{ reaktion == 'stumm' }}"
+    then:
+      - action: media_player.volume_mute
+        continue_on_error: true
+        target:
+          entity_id: "{{ fernseher }}"
+        data:
+          is_volume_muted: true
+    else:
+      - action: media_player.media_pause
+        continue_on_error: true
+        target:
+          entity_id: "{{ fernseher }}"
+
+  # Klingel: Pause bleibt, bis jemand weiterschaut. Stumm endet nach einer Minute.
+  - if: "{{ trigger.id == 'klingel' }}"
+    then:
+      - if: "{{ reaktion == 'stumm' }}"
+        then:
+          - delay: "00:01:00"
+          - action: media_player.volume_mute
+            continue_on_error: true
+            target:
+              entity_id: "{{ fernseher }}"
+            data:
+              is_volume_muted: false
+      - stop: Klingel erledigt
+
+  - if: "{{ licht | count > 0 }}"
+    then:
+      - action: scene.create
+        continue_on_error: true
+        data:
+          scene_id: vor_dem_anruf
+          snapshot_entities: "{{ licht }}"
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ licht }}"
+        data:
+          brightness_pct: 70
+
+  # Warten, bis aufgelegt ist
+  - wait_template: >-
+      {{ (handy + festnetz) | map('states')
+         | select('in', ['ringing', 'offhook', 'dialing', 'talking']) | list | count == 0 }}
+    timeout: "03:00:00"
+    continue_on_timeout: true
+  - delay: "00:00:02"
+
+  - if: "{{ licht | count > 0 }}"
+    then:
+      - action: scene.turn_on
+        continue_on_error: true
+        target:
+          entity_id: scene.vor_dem_anruf
+
+  - if: "{{ states(fernseher) not in ['off', 'standby', 'unavailable', 'unknown'] }}"
+    then:
+      - if: "{{ reaktion == 'stumm' }}"
+        then:
+          - action: media_player.volume_mute
+            continue_on_error: true
+            target:
+              entity_id: "{{ fernseher }}"
+            data:
+              is_volume_muted: false
+        else:
+          - if: "{{ weiter }}"
+            then:
+              - action: media_player.media_play
+                continue_on_error: true
+                target:
+                  entity_id: "{{ fernseher }}"
