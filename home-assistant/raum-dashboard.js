@@ -1,5 +1,5 @@
 /*
- * Raum-Dashboard für Home Assistant  (Version 1.0)
+ * Raum-Dashboard für Home Assistant  (Version 1.1)
  *
  * Liest Bereiche, Geräte und Entitäten selbst aus Home Assistant aus.
  *
@@ -160,7 +160,7 @@ const BILDER = {
 const CSS = `
 :host{display:block;--g:#242e42;--p:#4b5975;--k:#3c475e;--o:#37445c;--c:#717a92;--ck:#5b6275;--t:#fff;--t2:#cdd4e3;--an:#ffd479}
 *{box-sizing:border-box;min-width:0}
-.w{background:var(--g);color:var(--t);min-height:calc(100vh - var(--header-height,56px));font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+.w{overflow-x:clip;touch-action:pan-y;background:var(--g);color:var(--t);min-height:calc(100vh - var(--header-height,56px));font-family:var(--ha-font-family-body,Roboto,system-ui,sans-serif);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .i{max-width:860px;margin:0 auto;padding:0 14px calc(28px + env(safe-area-inset-bottom))}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -244,10 +244,14 @@ class RaumDashboard extends HTMLElement {
     r.addEventListener('change', (e) => this._gesetzt(e));
     r.addEventListener('pointerdown', (e) => this._druck(e));
     r.addEventListener('contextmenu', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    r.addEventListener('touchstart', (e) => this._wischStart(e), { passive: true });
+    r.addEventListener('touchmove', (e) => this._wischZug(e), { passive: true });
+    r.addEventListener('touchend', () => this._wischEnde(true));
+    r.addEventListener('touchcancel', () => this._wischEnde(false));
     this._los = () => {
       clearTimeout(this._halten);
       clearTimeout(this._frei);
-      if (this._belegt) this._frei = setTimeout(() => { this._belegt = false; this._zeichnen(); }, 80);
+      if (this._belegt && !this._wisch?.quer) this._frei = setTimeout(() => { this._belegt = false; this._zeichnen(); }, 80);
     };
   }
 
@@ -604,6 +608,59 @@ class RaumDashboard extends HTMLElement {
     }).join('')}</section>`;
   }
 
+  /* ---------- Räume wechseln ---------- */
+  _wechsel(id) {
+    this._raum = id;
+    this._zeigen = true;
+    try { localStorage.setItem('raum-dashboard-raum', id); } catch (_) { /* nicht verfügbar */ }
+    this._zeichnen();
+  }
+
+  _wischTeile() { return [...this.shadowRoot.querySelectorAll('.h, main')]; }
+
+  _wischStart(e) {
+    const t = e.touches[0];
+    // Nicht am Bildschirmrand (Seitenmenü, Zurück-Geste), nicht auf Leisten und Schiebereglern
+    const rand = t.clientX < 24 || t.clientX > window.innerWidth - 24;
+    if (e.touches.length > 1) { this._wischEnde(false); return; }
+    this._wisch = rand || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
+  }
+
+  _wischZug(e) {
+    const w = this._wisch;
+    if (!w) return;
+    const t = e.touches[0];
+    w.dx = t.clientX - w.x;
+    const dy = Math.abs(t.clientY - w.y);
+    if (!w.quer) {
+      if (dy > 12 && dy > Math.abs(w.dx)) { this._wisch = null; return; }
+      if (Math.abs(w.dx) < 14 || Math.abs(w.dx) < dy * 1.4) return;
+      w.quer = true;
+      this._belegt = true;
+      clearTimeout(this._halten);
+      clearTimeout(this._frei);
+    }
+    const i = this._raeume.findIndex((r) => r.id === this._raum);
+    w.ziel = this._raeume[i + (w.dx < 0 ? 1 : -1)];
+    const zug = w.ziel ? w.dx : w.dx / 4; // am ersten und letzten Raum nur leicht nachgeben
+    this._wischTeile().forEach((n) => { n.style.transform = `translateX(${zug}px)`; n.style.opacity = 1 - Math.min(0.6, Math.abs(zug) / 400); });
+  }
+
+  _wischEnde(fertig) {
+    const w = this._wisch;
+    this._wisch = null;
+    if (!w?.quer) return;
+    this._gewischt = Date.now();
+    this._belegt = false;
+    clearTimeout(this._frei);
+    const weit = Math.abs(w.dx) > 80 || (Math.abs(w.dx) > 35 && Date.now() - w.zeit < 250);
+    const los = fertig && weit && w.ziel;
+    let von = w.ziel ? w.dx : w.dx / 4;
+    if (los) { von = w.dx < 0 ? 140 : -140; this._wechsel(w.ziel.id); } else this._zeichnen();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this._wischTeile().forEach((n) => n.animate([{ transform: `translateX(${von}px)`, opacity: los ? 0 : 0.8 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' }));
+  }
+
   /* ---------- Bedienung ---------- */
   _dienst(d, s, daten) {
     this.dispatchEvent(new CustomEvent('haptic', { detail: 'light', bubbles: true, composed: true }));
@@ -631,14 +688,12 @@ class RaumDashboard extends HTMLElement {
     this._belegt = false;
     if (!b || b.disabled) return;
     if (this._lang) { this._lang = false; return; }
+    if (Date.now() - (this._gewischt || 0) < 350) return;
     const { a, e: id, v } = b.dataset;
     const inh = this._inhalt[this._raum] || {};
     const da = (k) => (inh[k] || []).filter((i) => !weg(this._hass.states[i]));
     switch (a) {
-      case 'raum':
-        this._raum = v; this._tab = 'start'; this._zeigen = true;
-        try { localStorage.setItem('raum-dashboard-raum', v); } catch (_) { /* nicht verfügbar */ }
-        this._zeichnen(); break;
+      case 'raum': this._tab = 'start'; this._wechsel(v); break;
       case 'tab': this._tab = v; this._zeigen = true; this._zeichnen(); break;
       case 'info': this._info(id); break;
       case 'schalten': this._dienst(dom(id), this._an(id) ? 'turn_off' : 'turn_on', { entity_id: id }); break;
