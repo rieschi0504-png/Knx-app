@@ -1,5 +1,5 @@
 /*
- * Raum-Dashboard für Home Assistant  (Version 1.1)
+ * Raum-Dashboard für Home Assistant  (Version 1.2)
  *
  * Liest Bereiche, Geräte und Entitäten selbst aus Home Assistant aus.
  *
@@ -11,6 +11,7 @@
  *   bereiche:    [wohnzimmer, kueche]    nur diese Räume, in dieser Reihenfolge (Bereichs-ID)
  *   ausblenden:  [light.test]            diese Entitäten nicht zeigen
  *   start:       wohnzimmer              mit diesem Raum beginnen
+ *   tor:         [switch.garagentor]     diese Entitäten als Toröffner zeigen (cover, button, switch, script)
  */
 
 const ALLE = '__haus__';
@@ -18,6 +19,7 @@ const ALLE = '__haus__';
 const KATEGORIEN = [
   { id: 'licht', name: 'Licht', bild: 'lampen' },
   { id: 'rollladen', name: 'Rollläden', bild: 'rollladen' },
+  { id: 'tor', name: 'Tor', bild: 'garage' },
   { id: 'klima', name: 'Klima', bild: 'thermostat' },
   { id: 'medien', name: 'Medien', bild: 'fernseher' },
   { id: 'sicherheit', name: 'Sicherheit', bild: 'melder' },
@@ -27,6 +29,10 @@ const KATEGORIEN = [
 
 const SICHER_KLASSEN = ['motion', 'occupancy', 'presence', 'door', 'window', 'opening', 'garage_door', 'smoke', 'gas', 'carbon_monoxide', 'moisture', 'tamper', 'safety', 'lock', 'vibration', 'problem'];
 const TORE = ['garage', 'gate', 'door'];
+// Taster und Schalter, die dem Namen nach ein Tor bedienen (nicht „Motor“ oder „Monitor“)
+const TOR_WORT = /(^|[^a-zäöüß])((garagen?|hof|roll|schiebe|sektional|einfahrts?|schwing)[\s_-]*)?tor([\s_-]*(öffner|oeffner|taster|antrieb|impuls))?(?![a-zäöüß])/i;
+const TOR_NICHT = /licht|lampe|leucht|steckdose|kamera|sperr|automatik/i;
+const istTor = (n) => TOR_WORT.test(n) && !TOR_NICHT.test(n);
 const MESSWERTE = [
   { k: 'temperature', name: 'Temperatur', icon: 'mdi:thermometer' },
   { k: 'humidity', name: 'Luftfeuchte', icon: 'mdi:water-percent' },
@@ -52,7 +58,7 @@ const RAUM_ICONS = [
 const STANDARD_ICON = {
   light: 'mdi:lightbulb', cover: 'mdi:window-shutter', climate: 'mdi:radiator', media_player: 'mdi:speaker',
   lock: 'mdi:lock', alarm_control_panel: 'mdi:shield-home', camera: 'mdi:cctv', switch: 'mdi:power-socket-de',
-  fan: 'mdi:fan', scene: 'mdi:palette', binary_sensor: 'mdi:shield-home', sensor: 'mdi:eye', person: 'mdi:account',
+  fan: 'mdi:fan', scene: 'mdi:palette', button: 'mdi:garage', input_button: 'mdi:garage', script: 'mdi:garage', binary_sensor: 'mdi:shield-home', sensor: 'mdi:eye', person: 'mdi:account',
 };
 const KLASSEN_ICON = {
   motion: 'mdi:motion-sensor', occupancy: 'mdi:motion-sensor', presence: 'mdi:motion-sensor',
@@ -111,6 +117,23 @@ const BILDER = {
     <rect x="22" y="${22 + h}" width="76" height="4" rx="2" fill="#7d8494"/>
     <rect x="13" y="10" width="94" height="15" rx="4" fill="#fff"/><path d="M13 21q0 4 4 4h86q4 0 4-4z" fill="#ccd1db"/>
     <rect x="11" y="103" width="98" height="7" rx="3" fill="#dfe2e9"/>`);
+  },
+
+  garage: (d) => {
+    const auf = Math.max(0, Math.min(100, d.pos ?? 0));
+    const h = 54 * (1 - auf / 100);
+    let sek = '';
+    for (let y = 44 + h - 13.5; y > 44; y -= 13.5) sek += `<path d="M26 ${y}h68" stroke="#a3aaba" stroke-width="1.4"/>`;
+    return svg(`
+    <defs><linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f4f7"/><stop offset="1" stop-color="#cfd4de"/></linearGradient>
+    <linearGradient id="gt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4e7ed"/><stop offset="1" stop-color="#c3c9d5"/></linearGradient></defs>
+    <ellipse cx="60" cy="101" rx="52" ry="4" fill="#0003"/>
+    <path d="M14 38h92v62H14z" fill="url(#gw)"/><path d="M60 8L112 36v6H8v-6z" fill="#414a5e"/><path d="M8 38h104v4H8z" fill="#2f3646"/>
+    <path d="M26 44h68v54H26z" fill="#1f2430"/>
+    <path d="M36 92v-10q0-4 4-5l5-11q1-3 5-3h20q4 0 5 3l5 11q4 1 4 5v10z" fill="#c4574a"/><path d="M47 76l4-9h18l4 9z" fill="#a9c6dd"/>
+    <circle cx="43" cy="83" r="3" fill="#ffeeb8"/><circle cx="77" cy="83" r="3" fill="#ffeeb8"/><path d="M39 92h8v5h-8zM73 92h8v5h-8z" fill="#101319"/>
+    <rect x="26" y="44" width="68" height="${h}" fill="url(#gt)"/>${sek}
+    ${h > 8 ? `<rect x="54" y="${44 + h - 6}" width="12" height="2.5" rx="1" fill="#5c6474"/>` : ''}`);
   },
 
   thermostat: (d) => svg(`
@@ -220,6 +243,12 @@ input::-moz-range-track{height:12px;border-radius:6px;background:linear-gradient
 input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0006}
 input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0006}
 .d{padding:22px 18px 26px;line-height:1.5}
+.u{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:#0b1120b3}
+.u>div{width:100%;max-width:340px;padding:24px 20px 20px;text-align:center}
+.u svg{width:92px;height:92px}.u b{display:block;margin:8px 0 6px;font-size:21px;line-height:1.2}.u p{margin:0 0 20px;font-size:15px;line-height:1.4;color:#dde2ee}
+.u span{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.u button{min-height:54px;border-radius:27px;background:var(--c);font-weight:700;font-size:16px;box-shadow:inset 0 -3px 0 var(--ck)}
+.u .ja{background:var(--an);color:#2b2f3a;box-shadow:inset 0 -3px 0 #d9ab4a}
 @media(max-width:350px){.z svg{width:78px;height:78px}.o{width:46px;height:46px}.m ha-icon{--mdc-icon-size:32px}.m b{font-size:17px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
@@ -227,6 +256,7 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dom = (id) => id.split('.')[0];
 const weg = (s) => !s || s.state === 'unavailable' || s.state === 'unknown';
+const fort = (s) => !s || s.state === 'unavailable'; // „unknown“ bleibt bedienbar: KNX ohne Rückmeldung, Taster
 const num = (v) => (v === null || v === '' || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 
 class RaumDashboard extends HTMLElement {
@@ -243,6 +273,7 @@ class RaumDashboard extends HTMLElement {
     r.addEventListener('input', (e) => this._schieben(e));
     r.addEventListener('change', (e) => this._gesetzt(e));
     r.addEventListener('pointerdown', (e) => this._druck(e));
+    r.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this._frage) { this._frage = null; this._zeichnen(); } });
     r.addEventListener('contextmenu', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     r.addEventListener('touchstart', (e) => this._wischStart(e), { passive: true });
     r.addEventListener('touchmove', (e) => this._wischZug(e), { passive: true });
@@ -266,7 +297,7 @@ class RaumDashboard extends HTMLElement {
   }
 
   setConfig(c) {
-    for (const k of ['bereiche', 'ausblenden']) {
+    for (const k of ['bereiche', 'ausblenden', 'tor']) {
       if (c[k] !== undefined && !Array.isArray(c[k])) throw new Error(`„${k}“ muss eine Liste sein.`);
     }
     this._config = c;
@@ -300,9 +331,11 @@ class RaumDashboard extends HTMLElement {
   _kategorie(id) {
     const s = this._hass.states[id];
     const k = s.attributes.device_class;
+    if (this._config.tor?.includes(id)) return 'tor';
+    if (['button', 'input_button', 'switch', 'script'].includes(dom(id)) && istTor(s.attributes.friendly_name || id)) return 'tor';
     switch (dom(id)) {
       case 'light': return 'licht';
-      case 'cover': return TORE.includes(k) ? 'sicherheit' : 'rollladen';
+      case 'cover': return TORE.includes(k) || (!k && istTor(s.attributes.friendly_name || id)) ? 'tor' : 'rollladen';
       case 'climate': return 'klima';
       case 'media_player': return 'medien';
       case 'lock': case 'alarm_control_panel': case 'camera': return 'sicherheit';
@@ -321,7 +354,7 @@ class RaumDashboard extends HTMLElement {
     const rein = (r, k, id) => { ((raeume[r] ||= {})[k] ||= []).push(id); };
     for (const id of Object.keys(h.states)) {
       const e = h.entities?.[id];
-      if (aus.has(id) || e?.hidden || e?.entity_category) continue;
+      if (aus.has(id) || ((e?.hidden || e?.entity_category) && !this._config.tor?.includes(id))) continue;
       const k = this._kategorie(id);
       if (!k) continue;
       const b = this._bereich(id);
@@ -433,7 +466,9 @@ class RaumDashboard extends HTMLElement {
     const kats = KATEGORIEN.filter((k) => inh[k.id]?.length);
     if (this._tab !== 'start' && !kats.some((k) => k.id === this._tab)) this._tab = 'start';
     const personen = Object.keys(this._hass.states).filter((i) => dom(i) === 'person');
-    this._ids = [...Object.values(inh).flat(), ...personen, ...[raum.temp, raum.feucht].filter(Boolean)];
+    if (this._frage && !this._hass.states[this._frage.id]) this._frage = null;
+    const kontakte = Object.keys(this._hass.states).filter((i) => dom(i) === 'binary_sensor' && this._hass.states[i].attributes.device_class === 'garage_door');
+    this._ids = [...Object.values(inh).flat(), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean)];
 
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
@@ -442,7 +477,7 @@ class RaumDashboard extends HTMLElement {
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : 'Übersicht'}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? 'on' : ''}" ${t.id === this._tab ? 'aria-current="true"' : ''}><span>${BILDER[t.bild](this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join('')}</nav>
       <main>${kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
-    </div></div>`;
+    </div>${this._frage ? this._frageHtml() : ''}</div>`;
 
     const r = this.shadowRoot;
     const pos = [...r.querySelectorAll('.s')].map((n) => n.scrollLeft);
@@ -480,6 +515,7 @@ class RaumDashboard extends HTMLElement {
     const st = this._hass.states;
     if (k === 'licht' || k === 'medien') return { an: ids.some((i) => this._an(i)) };
     if (k === 'sicherheit') return { aktiv: ids.some((i) => this._an(i)) };
+    if (k === 'tor') return { pos: this._torStand(ids[0]).pos };
     if (k === 'rollladen') {
       const p = ids.map((i) => num(st[i].attributes.current_position) ?? (st[i].state === 'closed' ? 0 : st[i].state === 'open' ? 100 : null)).filter((v) => v !== null);
       return { pos: p.length ? p.reduce((a, b) => a + b, 0) / p.length : 50 };
@@ -491,14 +527,48 @@ class RaumDashboard extends HTMLElement {
     return {};
   }
 
+  /* Stellung eines Tors: vom Antrieb selbst oder vom Torkontakt im selben Bereich */
+  _torStand(id) {
+    const st = this._hass.states;
+    const s = st[id];
+    if (!id || fort(s)) return { text: 'Nicht verfügbar', pos: 0 };
+    if (dom(id) === 'cover' && s.state !== 'unknown') {
+      const p = num(s.attributes.current_position);
+      const text = { opening: 'Öffnet', closing: 'Schließt', closed: 'Geschlossen' }[s.state] || (p !== null && p < 100 ? `${p}% offen` : 'Offen');
+      return { text, pos: p ?? (s.state === 'closed' ? 0 : 100), offen: s.state !== 'closed' };
+    }
+    const b = this._bereich(id);
+    const kontakt = b && Object.keys(st).find((i) => dom(i) === 'binary_sensor' && st[i].attributes.device_class === 'garage_door' && this._bereich(i) === b && !weg(st[i]));
+    if (kontakt) { const o = st[kontakt].state === 'on'; return { text: o ? 'Offen' : 'Geschlossen', pos: o ? 100 : 0, offen: o }; }
+    return { text: dom(id) === 'cover' ? 'Stellung unbekannt' : 'Taster', pos: 0 };
+  }
+
+  _torKnoepfe(id) {
+    const s = this._hass.states[id];
+    const n = this._name(id);
+    const dis = fort(s) ? 'disabled' : '';
+    if (dom(id) !== 'cover') return this._knopf('tor', id, this._icon(id) === 'mdi:power-socket-de' ? 'mdi:garage' : this._icon(id), `${n} betätigen`, 'an', `data-v="impuls" ${dis}`);
+    const f = s.attributes.supported_features ?? 11;
+    return (f & 1 ? this._knopf('tor', id, 'mdi:garage-open', `${n} öffnen`, '', `data-v="open_cover" ${dis}`) : '')
+      + (f & 8 ? this._knopf('rolle', id, 'mdi:stop', `${n} stoppen`, '', `data-v="stop_cover" ${dis}`) : '')
+      + (f & 2 ? this._knopf('tor', id, 'mdi:garage', `${n} schließen`, '', `data-v="close_cover" ${dis}`) : '');
+  }
+
+  _frageHtml() {
+    const { id, v } = this._frage;
+    const tun = { open_cover: 'öffnen', close_cover: 'schließen', impuls: 'betätigen' }[v];
+    return `<div class="u" role="alertdialog" aria-modal="true" aria-labelledby="ft"><div class="b">${BILDER.garage({ pos: this._torStand(id).pos })}<b id="ft">${esc(this._name(id))} ${tun}?</b><p>Achte darauf, dass niemand im Torbereich steht.</p><span><button data-a="nein">Abbrechen</button><button class="ja" data-a="ja">${tun[0].toUpperCase()}${tun.slice(1)}</button></span></div></div>`;
+  }
+
   _unter(k, ids) {
     const st = this._hass.states;
-    const da = ids.filter((i) => !weg(st[i]));
+    const da = ids.filter((i) => !fort(st[i]));
     if (!da.length) return 'Nicht verfügbar';
     const an = da.filter((i) => this._an(i)).length;
     switch (k) {
       case 'licht': case 'geraete': return an ? `${an} an` : 'Alles aus';
-      case 'rollladen': { const auf = da.filter((i) => st[i].state !== 'closed').length; return auf === da.length ? 'Offen' : auf ? `${auf} offen` : 'Geschlossen'; }
+      case 'rollladen': { const auf = da.filter((i) => !['closed', 'unknown'].includes(st[i].state)).length; return auf === da.length ? 'Offen' : auf ? `${auf} offen` : 'Geschlossen'; }
+      case 'tor': { if (ids.length === 1) return this._torStand(ids[0]).text; const o = da.filter((i) => this._torStand(i).offen).length; return o ? `${o} offen` : `${ids.length} Tore`; }
       case 'klima': { const t = da.map((i) => this._soll(i)).filter((v) => v !== null); return t.length === 1 ? `Soll ${this._zahl(t[0])}°` : t.length ? `${t.length} Regler` : 'Aus'; }
       case 'medien': { const s = da.filter((i) => st[i].state === 'playing').length; return s ? `${s} läuft` : an ? `${an} an` : 'Aus'; }
       case 'sicherheit': return an ? `${an} aktiv` : 'Alles ruhig';
@@ -514,7 +584,7 @@ class RaumDashboard extends HTMLElement {
     const st = this._hass.states;
     const rn = raum.id === ALLE ? '' : raum.name;
     const haus = raum.id === ALLE;
-    const schalt = (l, kl) => l.map((i) => this._knopf('schalten', i, this._icon(i), this._name(i, rn), this._an(i) ? kl : '', weg(st[i]) ? 'disabled' : ''));
+    const schalt = (l, kl) => l.map((i) => this._knopf('schalten', i, this._icon(i), this._name(i, rn), this._an(i) ? kl : '', fort(st[i]) ? 'disabled' : ''));
     const info = (l, kl) => l.map((i) => this._knopf('info', i, this._icon(i), this._name(i, rn), this._an(i) ? kl : ''));
     // Geräte bewusst ohne „Alles aus“: dort können Kühltruhe, Server oder Pumpen dranhängen
     if (k === 'geraete') return schalt(ids.slice(0, 3), 'an').join('');
@@ -528,6 +598,10 @@ class RaumDashboard extends HTMLElement {
       return this._knopf('rollen', '', 'mdi:arrow-up', 'Alle öffnen', '', 'data-v="open_cover"')
         + this._knopf('rollen', '', 'mdi:stop', 'Alle stoppen', '', 'data-v="stop_cover"')
         + this._knopf('rollen', '', 'mdi:arrow-down', 'Alle schließen', '', 'data-v="close_cover"');
+    }
+    if (k === 'tor') {
+      if (ids.length === 1) return this._torKnoepfe(ids[0]);
+      return this._knopf('tab', '', 'mdi:garage', 'Tore anzeigen', '', 'data-v="tor"');
     }
     if (k === 'klima' && ids.length === 1) {
       const aus = this._soll(ids[0]) === null ? 'disabled' : '';
@@ -565,7 +639,7 @@ class RaumDashboard extends HTMLElement {
     return `<section class="l">${ids.map((id) => {
       const s = st[id];
       const a = s.attributes;
-      const aus = weg(s);
+      const aus = fort(s);
       const an = this._an(id);
       const dis = aus ? 'disabled' : '';
       const n = this._name(id, haus ? '' : raum.name);
@@ -577,14 +651,15 @@ class RaumDashboard extends HTMLElement {
       if (kat.id === 'licht' || kat.id === 'geraete') {
         const dimmbar = kat.id === 'licht' && (a.supported_color_modes || []).some((m) => m !== 'onoff');
         const h = an && a.brightness ? Math.max(1, Math.round(a.brightness / 2.55)) : 0;
-        return zeile(this._knopf('schalten', id, this._icon(id), `${n} ${an ? 'ausschalten' : 'einschalten'}`, an ? 'an' : '', dis) + kopf(an ? 'An' : 'Aus'),
+        return zeile(this._knopf('schalten', id, this._icon(id), `${n} ${an ? 'ausschalten' : 'einschalten'}`, an ? 'an' : '', dis) + kopf(an ? 'An' : s.state === 'unknown' ? 'Zustand unbekannt' : 'Aus'),
           dimmbar && !aus ? this._regler('hell', id, h, `${n}: Helligkeit`, '#ffd479') : '');
       }
+      if (kat.id === 'tor') return zeile(kopf(this._torStand(id).text) + this._torKnoepfe(id));
       if (kat.id === 'rollladen') {
         const p = num(a.current_position);
         const f = a.supported_features ?? 15;
         const b = (bit, dienst, icon, t) => (f & bit ? this._knopf('rolle', id, icon, `${n} ${t}`, '', `data-v="${dienst}" ${dis}`) : '');
-        const text = s.state === 'opening' ? 'Fährt hoch' : s.state === 'closing' ? 'Fährt runter' : s.state === 'closed' ? 'Geschlossen' : p !== null && p < 100 ? `${p}% offen` : 'Offen';
+        const text = s.state === 'opening' ? 'Fährt hoch' : s.state === 'closing' ? 'Fährt runter' : s.state === 'closed' ? 'Geschlossen' : s.state === 'unknown' ? 'Stellung unbekannt' : p !== null && p < 100 ? `${p}% offen` : 'Offen';
         return zeile(kopf(text) + b(1, 'open_cover', 'mdi:arrow-up', 'öffnen') + b(8, 'stop_cover', 'mdi:stop', 'stoppen') + b(2, 'close_cover', 'mdi:arrow-down', 'schließen'),
           p !== null && f & 4 && !aus ? this._regler('position', id, p, `${n}: Position`, '#a9cdf0') : '');
       }
@@ -604,7 +679,7 @@ class RaumDashboard extends HTMLElement {
         v !== null && an ? this._regler('laut', id, Math.round(v * 100), `${n}: Lautstärke`, '#fff') : '');
       }
       return zeile(symbol(kat.id === 'sicherheit' && an ? 'wa' : '')
-        + (kat.id === 'sensoren' ? kopf('') + `<span class="v">${esc(aus ? '–' : this._wert(id))}</span>` : kopf(this._wert(id))));
+        + (kat.id === 'sensoren' ? kopf('') + `<span class="v">${esc(weg(s) ? '–' : this._wert(id))}</span>` : kopf(this._wert(id))));
     }).join('')}</section>`;
   }
 
@@ -623,7 +698,7 @@ class RaumDashboard extends HTMLElement {
     // Nicht am Bildschirmrand (Seitenmenü, Zurück-Geste), nicht auf Leisten und Schiebereglern
     const rand = t.clientX < 24 || t.clientX > window.innerWidth - 24;
     if (e.touches.length > 1) { this._wischEnde(false); return; }
-    this._wisch = rand || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
+    this._wisch = rand || this._frage || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
   }
 
   _wischZug(e) {
@@ -691,8 +766,21 @@ class RaumDashboard extends HTMLElement {
     if (Date.now() - (this._gewischt || 0) < 350) return;
     const { a, e: id, v } = b.dataset;
     const inh = this._inhalt[this._raum] || {};
-    const da = (k) => (inh[k] || []).filter((i) => !weg(this._hass.states[i]));
+    const da = (k) => (inh[k] || []).filter((i) => !fort(this._hass.states[i]));
     switch (a) {
+      case 'tor':
+        this._frage = { id, v }; this._zeichnen();
+        this.shadowRoot.querySelector('[data-a=nein]')?.focus({ preventScroll: true }); break;
+      case 'nein': this._frage = null; this._zeichnen(); break;
+      case 'ja': {
+        const f = this._frage;
+        this._frage = null;
+        this._zeichnen();
+        if (!f) break;
+        if (f.v !== 'impuls') this._dienst('cover', f.v, { entity_id: f.id });
+        else this._dienst(dom(f.id), /button$/.test(dom(f.id)) ? 'press' : 'turn_on', { entity_id: f.id });
+        break;
+      }
       case 'raum': this._tab = 'start'; this._wechsel(v); break;
       case 'tab': this._tab = v; this._zeigen = true; this._zeichnen(); break;
       case 'info': this._info(id); break;
