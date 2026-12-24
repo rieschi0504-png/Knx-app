@@ -1,5 +1,5 @@
 /*
- * Raum-Dashboard für Home Assistant  (Version 1.5)
+ * Raum-Dashboard für Home Assistant  (Version 1.6)
  *
  * Liest Bereiche, Geräte und Entitäten selbst aus Home Assistant aus.
  *
@@ -27,6 +27,7 @@ const KATEGORIEN = [
   { id: 'kameras', name: 'Kameras', bild: 'kamera' },
   { id: 'klima', name: 'Klima', bild: 'thermostat' },
   { id: 'medien', name: 'Medien', bild: 'fernseher' },
+  { id: 'gong', name: 'Gong', bild: 'gong' },
   { id: 'sicherheit', name: 'Sicherheit', bild: 'melder' },
   { id: 'geraete', name: 'Geräte', bild: 'steckdose' },
   { id: 'sensoren', name: 'Sensoren', bild: 'sensor' },
@@ -39,6 +40,30 @@ const TOR_WORT = /(^|[^a-zäöüß])((garagen?|hof|roll|schiebe|sektional|einfah
 const TOR_NICHT = /licht|lampe|leucht|steckdose|kamera|sperr|automatik/i;
 const istTor = (n) => TOR_WORT.test(n) && !TOR_NICHT.test(n);
 const KAMERA_RAUM = /au(ß|ss)en|garage/i; // hier erscheinen alle Kameras, auch die ohne eigenen Bereich
+// Klänge liegen neben dieser Datei im Ordner „klaenge“. fest/schlag: Länge in Sekunden (fest + Schläge × schlag)
+const KLAENGE = [
+  { id: 'kirche', name: 'Kirchenglocke', icon: 'mdi:church', fest: 1.75, schlag: 2 },
+  { id: 'westminster', name: 'Westminster', icon: 'mdi:clock-outline', fest: 14.19, schlag: 1.9 },
+  { id: 'kuckuck', name: 'Kuckuck', icon: 'mdi:bird', fest: 0.5, schlag: 1.25 },
+  { id: 'aufzug', name: 'Aufzug', icon: 'mdi:elevator-passenger', fest: 2.55, schlag: 0 },
+  { id: 'dingdong', name: 'Türklingel', icon: 'mdi:bell-ring', fest: 3.35, schlag: 0 },
+  { id: 'bahnhof', name: 'Bahnhof', icon: 'mdi:train', fest: 3.55, schlag: 0 },
+  { id: 'klangschale', name: 'Klangschale', icon: 'mdi:bowl', fest: 6.65, schlag: 0 },
+  { id: 'harfe', name: 'Harfe', icon: 'mdi:music', fest: 3.55, schlag: 0 },
+  { id: 'digital', name: 'Digitaluhr', icon: 'mdi:watch', fest: 1.05, schlag: 0 },
+  { id: 'schlitten', name: 'Schlitten', icon: 'mdi:snowflake', fest: 3.05, schlag: 0 },
+];
+const ANSAGEN = [
+  ['Uhrzeit', 'Es ist {uhrzeit}.'],
+  ['Mit Gruß', '{gruss}! Es ist {uhrzeit}.'],
+  ['Mit Wetter', 'Es ist {uhrzeit}. Draußen sind es {temperatur} Grad.'],
+];
+const DURCHSAGEN = ['Essen ist fertig!', 'Kommt mal bitte!', 'Wir müssen los!', 'Schlafenszeit!'];
+const GONG_ID = 'raum_gong';
+const ALTE_ANSAGE = /gong|st(u|ü|ue)nd|uhrzeit|ansage|glocke|hourly|chime/i;
+const klangUrl = (k, n) => new URL(`klaenge/${k.id}${k.schlag ? `-${n}` : ''}.mp3`, import.meta.url).href;
+const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
 const MESSWERTE = [
   { k: 'temperature', name: 'Temperatur', icon: 'mdi:thermometer' },
   { k: 'humidity', name: 'Luftfeuchte', icon: 'mdi:water-percent' },
@@ -170,6 +195,15 @@ const BILDER = {
     <path d="M7 85V62l20-18 14 13 18-22 24 27 12-9 18 17v15z" fill="#38577a"/><path d="M59 35l24 27-10-3-7 6-6-10-8 6-6-10z" fill="#fff"/>
     <path d="M7 85V74q26-9 53 0t53-3v14z" fill="#1d3a52"/>` : `<rect x="7" y="25" width="106" height="60" fill="#0a0b0e"/><path d="M7 25h58L31 85H7z" fill="#fff" opacity=".06"/>`}`),
 
+  gong: (d) => svg(`
+    <defs><linearGradient id="go"><stop offset="0" stop-color="${d.an ? '#c98a1f' : '#8d94a3'}"/><stop offset=".35" stop-color="${d.an ? '#ffe49a' : '#eef0f4'}"/><stop offset="1" stop-color="${d.an ? '#c07f17' : '#8a91a1'}"/></linearGradient></defs>
+    <ellipse cx="60" cy="110" rx="34" ry="4" fill="#0003"/>
+    <circle cx="60" cy="16" r="7" fill="none" stroke="${d.an ? '#d49a35' : '#a3aab8'}" stroke-width="5"/>
+    <circle cx="60" cy="97" r="9" fill="${d.an ? '#a86d12' : '#7d8494'}"/>
+    <path d="M60 22c20 0 27 15 28 34 1 17 5 24 13 31v6H19v-6c8-7 12-14 13-31 1-19 8-34 28-34z" fill="url(#go)"/>
+    <path d="M19 87h82v6H19z" fill="${d.an ? '#a86d12' : '#7d8494'}"/><path d="M33 74h54" stroke="${d.an ? '#b87a1a' : '#939aa9'}" stroke-width="2"/>
+    ${d.an ? '<path d="M16 44q-7 12-3 26M104 44q7 12 3 26M7 38q-10 17-4 38M113 38q10 17 4 38" fill="none" stroke="#ffe49a" stroke-width="3" stroke-linecap="round"/>' : ''}`),
+
   melder: (d) => svg(`
     <defs><linearGradient id="mk"><stop offset="0" stop-color="#fff"/><stop offset=".65" stop-color="#eceef2"/><stop offset="1" stop-color="#b4bac7"/></linearGradient>
     <radialGradient id="ml" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#b7bdca"/></radialGradient></defs>
@@ -278,6 +312,20 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .j li .griff{width:48px;height:56px;display:grid;place-items:center;touch-action:none;cursor:grab;flex:none}
 .j li button{width:44px;height:44px;min-height:0;display:grid;place-items:center;background:none;box-shadow:none;flex:none}
 .u .ja{background:var(--an);color:#2b2f3a;box-shadow:inset 0 -3px 0 #d9ab4a}
+.G{display:grid;gap:14px}.G .b{padding:16px 14px 20px}.G h3{margin:0 4px 10px;font-size:16px}.G .b>p{margin:10px 4px 0;font-size:14px;line-height:1.45;color:#dde2ee}
+.G .kopf{display:flex;align-items:center;gap:14px}.G .kopf svg{width:74px;height:74px;flex:none;overflow:visible}.G .kopf div{flex:1}.G .kopf b{display:block;font-size:19px;line-height:1.2}.G .kopf small{font-size:14px;color:#dde2ee}
+.C{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px}
+.C button,.T{min-height:48px;padding:7px 12px 9px;border-radius:16px;background:var(--o);font-size:15px;font-weight:500;line-height:1.2;display:flex;align-items:center;gap:9px;text-align:left;overflow-wrap:anywhere}
+.C button.on{background:var(--an);color:#2b2f3a}.C ha-icon{flex:none;--mdc-icon-size:22px}
+.C.d3{grid-template-columns:repeat(3,1fr)}.C.d3 button{justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+.S{display:flex;width:100%;align-items:center;gap:12px;min-height:52px;padding:4px;text-align:left;font-size:16px;line-height:1.25}.S span{flex:1}.S small{display:block;font-size:13px;color:var(--t2)}
+.S i,.kopf i{display:block;flex:none;width:56px;height:32px;border-radius:16px;background:#33405a;position:relative;transition:background .15s}.S i::after,.kopf i::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
+[aria-checked=true] i{background:#f2b43c}[aria-checked=true] i::after{transform:translateX(24px)}
+.kopf>button{padding:8px 0 8px 8px}
+.F{display:flex;gap:9px;align-items:center;margin-top:10px;font-size:15px}.F select,.F input{flex:1;font:inherit;font-size:16px;color:#fff;background:var(--o);border:0;border-radius:14px;height:48px;padding:0 14px;color-scheme:dark}.F input::placeholder{color:#aab4c9}
+.G label.lt{display:flex;align-items:center;gap:12px;font-size:15px;font-variant-numeric:tabular-nums}.G label output{width:44px;text-align:right}
+.G .gross{width:100%;min-height:54px;border-radius:27px;background:var(--an);color:#2b2f3a;font-weight:700;font-size:16px;box-shadow:inset 0 -3px 0 #d9ab4a;margin-top:14px}
+@media(min-width:900px){.G{grid-template-columns:1fr 1fr;align-items:start}}
 /* Fernseher und große Bildschirme */
 @media(min-width:1200px){.i{max-width:1500px;padding-left:40px;padding-right:40px}.i>main{font-size:18px}.v{margin-top:10px}.r button{font-size:19px;height:60px}.h h1{font-size:40px}.h p{font-size:19px}
 .k button{width:96px;font-size:16px}.k span{height:96px;border-radius:28px}.k svg{width:64px;height:64px}
@@ -303,6 +351,7 @@ class RaumDashboard extends HTMLElement {
     this._tab = 'start';
     this._ziel = {};      // gerade eingestellte Solltemperaturen, bis Home Assistant sie bestätigt
     this._ids = [];
+    this._g = null;       // Einstellungen von „Gong & Ansage“, gespeichert in der Automation
     this._kamBild = {};   // Kamerabilder bleiben beim Neuzeichnen stehen, damit nichts flackert
     this._ordnung = [];   // eigene Reihenfolge der Räume (Bereichs-IDs)
     try { this._ordnung = JSON.parse(localStorage.getItem('raum-dashboard-ordnung')) || []; } catch (_) { /* nicht verfügbar */ }
@@ -312,6 +361,7 @@ class RaumDashboard extends HTMLElement {
     r.addEventListener('input', (e) => this._schieben(e));
     r.addEventListener('change', (e) => this._gesetzt(e));
     r.addEventListener('pointerdown', (e) => this._druck(e));
+    r.addEventListener('focusout', (e) => { if (e.target.matches('select, input[type=text]')) setTimeout(() => this._zeichnen(), 60); });
     r.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (this._frage || this._sort)) { this._frage = null; this._sort = false; this._zeichnen(); } });
     r.addEventListener('contextmenu', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     r.addEventListener('touchstart', (e) => this._wischStart(e), { passive: true });
@@ -354,7 +404,7 @@ class RaumDashboard extends HTMLElement {
   set hass(h) {
     const alt = this._hass;
     this._hass = h;
-    if (!alt) this._ordnungLaden();
+    if (!alt) { this._ordnungLaden(); this._gongLaden(); }
     const neu = !alt || alt.areas !== h.areas || alt.entities !== h.entities || alt.devices !== h.devices
       || this._ids.some((i) => alt.states[i] !== h.states[i])
       || Object.keys(alt.states).length !== Object.keys(h.states).length;
@@ -408,6 +458,11 @@ class RaumDashboard extends HTMLElement {
     for (const a of Object.values(h.areas || {})) {
       if (!raeume[ALLE].kameras || !(kin ? kin.includes(a.name) || kin.includes(a.area_id) : KAMERA_RAUM.test(a.name))) continue;
       (raeume[a.area_id] ||= {}).kameras = [...raeume[ALLE].kameras];
+    }
+    const spieler = this._boxen().filter((i) => h.states[i].attributes.device_class !== 'tv');
+    if (spieler.length || this._gongEnt()) {
+      raeume[ALLE].gong = ['gong'];
+      for (const i of this._g?.lautsprecher || spieler) { const b = this._bereich(i); if (b) (raeume[b] ||= {}).gong = ['gong']; }
     }
     for (const r of Object.values(raeume)) {
       for (const l of Object.values(r)) l.sort((a, b) => this._name(a).localeCompare(this._name(b), 'de', { numeric: true }));
@@ -510,6 +565,7 @@ class RaumDashboard extends HTMLElement {
   /* ---------- Anzeige ---------- */
   _zeichnen() {
     if (!this._hass || !this._config || this._belegt) return;
+    if (this.shadowRoot.activeElement?.matches('select, input[type=text]')) return; // beim Tippen und Auswählen nicht stören
     if (this._sort && this.shadowRoot.querySelector('.j')) return; // beim Sortieren nicht neu zeichnen
     this._einlesen();
     const raum = this._raeume.find((r) => r.id === this._raum);
@@ -519,7 +575,7 @@ class RaumDashboard extends HTMLElement {
     const personen = Object.keys(this._hass.states).filter((i) => dom(i) === 'person');
     if (this._frage && !this._hass.states[this._frage.id]) this._frage = null;
     const kontakte = Object.keys(this._hass.states).filter((i) => dom(i) === 'binary_sensor' && this._hass.states[i].attributes.device_class === 'garage_door');
-    this._ids = [...Object.values(inh).flat(), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean)];
+    this._ids = [...Object.values(inh).flat(), ...(inh.gong ? Object.keys(this._hass.states).filter((i) => dom(i) === 'automation' || dom(i) === 'tts') : []), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean)];
 
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
@@ -527,7 +583,7 @@ class RaumDashboard extends HTMLElement {
       <div class="v"><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : 'Übersicht'}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? 'on' : ''}" ${t.id === this._tab ? 'aria-current="true"' : ''}><span>${BILDER[t.bild](this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join('')}</nav>
-      <main>${kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
+      <main>${kat?.id === 'gong' ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
     </div>${this._frage ? this._frageHtml() : ''}${this._sort ? this._sortHtml() : ''}</div>`;
 
     const r = this.shadowRoot;
@@ -597,6 +653,7 @@ class RaumDashboard extends HTMLElement {
   _bilddaten(k, inh) {
     const ids = inh[k] || [];
     const st = this._hass.states;
+    if (k === 'gong') return { an: this._gongLaeuft() };
     if (k === 'licht' || k === 'medien') return { an: ids.some((i) => this._an(i)) };
     if (k === 'sicherheit') return { aktiv: ids.some((i) => this._an(i)) };
     if (k === 'tor') return { pos: this._torStand(ids[0]).pos };
@@ -645,6 +702,7 @@ class RaumDashboard extends HTMLElement {
   }
 
   _unter(k, ids) {
+    if (k === 'gong') return this._gongText();
     const st = this._hass.states;
     const da = ids.filter((i) => !fort(st[i]));
     if (!da.length) return 'Nicht verfügbar';
@@ -683,6 +741,12 @@ class RaumDashboard extends HTMLElement {
       return this._knopf('rollen', '', 'mdi:arrow-up', 'Alle öffnen', '', 'data-v="open_cover"')
         + this._knopf('rollen', '', 'mdi:stop', 'Alle stoppen', '', 'data-v="stop_cover"')
         + this._knopf('rollen', '', 'mdi:arrow-down', 'Alle schließen', '', 'data-v="close_cover"');
+    }
+    if (k === 'gong') {
+      const e = this._gongEnt();
+      const mehr = this._knopf('tab', '', 'mdi:tune-variant', 'Gong einstellen', '', 'data-v="gong"');
+      if (!e) return mehr;
+      return this._knopf('schalten', e, 'mdi:power', this._an(e) ? 'Gong ausschalten' : 'Gong einschalten', this._an(e) ? 'an' : '') + this._knopf('gtest', '', 'mdi:play', 'Gong jetzt anhören') + mehr;
     }
     if (k === 'tor') {
       if (ids.length === 1) return this._torKnoepfe(ids[0]);
@@ -769,6 +833,206 @@ class RaumDashboard extends HTMLElement {
     }).join('')}</section>`;
   }
 
+  /* ---------- Gong & Ansage ---------- */
+  _gongEnt() { const st = this._hass.states; return Object.keys(st).find((i) => dom(i) === 'automation' && st[i].attributes.id === GONG_ID) || null; }
+
+  _gongLaeuft() { const e = this._gongEnt(); return !!e && this._an(e) && this._g?.pause !== heute(); }
+
+  // Nur Geräte, die eine Tondatei abspielen können (PLAY_MEDIA = 512)
+  _boxen() { const st = this._hass.states; return Object.keys(st).filter((i) => dom(i) === 'media_player' && !this._hass.entities?.[i]?.hidden && (st[i].attributes.supported_features & 512 || this._g?.lautsprecher.includes(i))); }
+
+  _stimmen() { return Object.keys(this._hass.states).filter((i) => dom(i) === 'tts'); }
+
+  async _gongLaden() {
+    const e = this._gongEnt();
+    if (!e) return;
+    try {
+      const c = await this._hass.callWS({ type: 'automation/config', entity_id: e });
+      const g = c?.config?.variables?.gong;
+      if (g) { this._g = { alt: [], ...g }; this._zeichnen(); }
+    } catch (_) { /* ohne Rechte: nur Ein/Aus und Anhören */ }
+  }
+
+  _gongNeu(raum) {
+    const st = this._hass.states;
+    const alle = this._boxen();
+    const kein_tv = alle.filter((i) => st[i].attributes.device_class !== 'tv');
+    const hier = kein_tv.filter((i) => this._bereich(i) === raum.id);
+    const stimmen = this._stimmen();
+    return {
+      lautsprecher: [hier[0] || kein_tv[0] || alle[0]].filter(Boolean), klang: 'kirche', zaehlen: true, art: stimmen.length ? 'beides' : 'gong', text: ANSAGEN[0][1],
+      stimme: stimmen.find((i) => /cloud|de_de|german|deutsch/i.test(i)) || stimmen[0] || '', takt: 60, von: 7, bis: 22, laut: 40, still: true, pause: '', alt: [],
+    };
+  }
+
+  _gongZeit(d) { return `${d.getHours()} Uhr${d.getMinutes() ? ` ${d.getMinutes()}` : ''}`; }
+
+  _gongNaechster() {
+    const g = this._g;
+    const d = new Date();
+    d.setSeconds(0, 0);
+    d.setMinutes(Math.floor(d.getMinutes() / 15) * 15);
+    for (let i = 0; i < 200; i++) {
+      d.setMinutes(d.getMinutes() + 15);
+      const t = d.getHours() * 60 + d.getMinutes();
+      const drin = g.von <= g.bis ? t >= g.von * 60 && t <= g.bis * 60 : t >= g.von * 60 || t <= g.bis * 60;
+      const tag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (d.getMinutes() % g.takt === 0 && drin && tag !== g.pause) return `${tag === heute() ? 'Nächster' : 'Morgen'} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  _gongText() {
+    const e = this._gongEnt();
+    if (!e) return 'Einrichten';
+    if (!this._an(e)) return 'Aus';
+    if (!this._g) return 'An';
+    if (this._g.pause === heute()) return 'Heute stumm';
+    const n = this._gongNaechster();
+    return n || 'An';
+  }
+
+  /* Die Automation, die in Home Assistant angelegt wird. Alle Einstellungen stehen in „variables“. */
+  _gongAutomation() {
+    const g = this._g;
+    const k = KLAENGE.find((x) => x.id === g.klang) || KLAENGE[0];
+    const zaehlt = !!(k.schlag && g.zaehlen);
+    const test = "trigger.platform is not defined or not trigger.platform";
+    const spieler = { entity_id: '{{ gong.lautsprecher }}' };
+    return {
+      alias: 'Gong & Ansage',
+      description: 'Wird im Raum-Dashboard unter „Gong“ eingestellt. Änderungen hier werden dort überschrieben.',
+      mode: 'single',
+      max_exceeded: 'silent',
+      variables: { gong: { ...g, datei: klangUrl(k, '{n}').replace('%7Bn%7D', '{n}'), zaehlt, fest: k.fest, schlag: k.schlag } },
+      triggers: [{ trigger: 'time_pattern', minutes: '/15' }],
+      conditions: [{
+        condition: 'template',
+        value_template: "{% set t = now().hour * 60 + now().minute %}{% set von = gong.von * 60 %}{% set bis = gong.bis * 60 %}"
+          + "{{ now().minute % gong.takt == 0 and gong.pause != now().date() | string"
+          + " and ((von <= t <= bis) if von <= bis else (t >= von or t <= bis))"
+          + " and not (gong.still and gong.lautsprecher | select('is_state', 'playing') | list | count > 0) }}",
+      }],
+      actions: [
+        { variables: {
+          n: `{{ ((now().hour + 11) % 12 + 1) if gong.zaehlt and (now().minute == 0 or ${test}) else 1 }}`,
+          vorher: "{% set ns = namespace(l=[]) %}{% for i in gong.lautsprecher %}{% set v = state_attr(i, 'volume_level') %}{% set ns.l = ns.l + [{'i': i, 'v': v if v is number else -1}] %}{% endfor %}{{ ns.l }}",
+          uhrzeit: "{{ now().hour }} Uhr{{ ' ' ~ now().minute if now().minute > 0 }}",
+          gruss: "{% set h = now().hour %}{{ 'Guten Morgen' if 4 <= h < 11 else 'Guten Tag' if 11 <= h < 18 else 'Guten Abend' }}",
+          temperatur: "{% set t = states.weather | map(attribute='attributes.temperature') | select('number') | list %}{{ ('minus ' if t[0] | round(0) < 0 else '') ~ (t[0] | round(0) | int | abs) if t else 'unbekannt viele' }}",
+        } },
+        { action: 'media_player.volume_set', continue_on_error: true, target: spieler, data: { volume_level: '{{ gong.laut / 100 }}' } },
+        { if: "{{ gong.art != 'ansage' }}", then: [
+          { action: 'media_player.play_media', continue_on_error: true, target: spieler, data: { media_content_id: "{{ gong.datei | replace('{n}', n | string) }}", media_content_type: 'music', announce: true } },
+          { delay: { seconds: '{{ gong.fest + gong.schlag * n + 1 }}' } },
+        ] },
+        { if: "{{ gong.art != 'gong' and gong.stimme != '' }}", then: [
+          { action: 'tts.speak', continue_on_error: true, target: { entity_id: '{{ gong.stimme }}' }, data: { media_player_entity_id: '{{ gong.lautsprecher }}', message: "{{ gong.text | replace('{uhrzeit}', uhrzeit) | replace('{gruss}', gruss) | replace('{temperatur}', temperatur) }}", cache: true } },
+          { delay: { seconds: 3 } },
+          { wait_template: "{{ gong.lautsprecher | select('is_state', ['playing', 'buffering']) | list | count == 0 }}", timeout: { seconds: 20 }, continue_on_timeout: true },
+          { delay: { seconds: 2 } },
+        ] },
+        { repeat: { for_each: '{{ vorher | selectattr(\'v\', \'ge\', 0) | list }}', sequence: [
+          { action: 'media_player.volume_set', continue_on_error: true, target: { entity_id: '{{ repeat.item.i }}' }, data: { volume_level: '{{ repeat.item.v }}' } },
+        ] } },
+      ],
+    };
+  }
+
+  _gongMerken(sofort) {
+    clearTimeout(this._gUhr);
+    this._gStatus = 'Wird gespeichert …';
+    this._gUhr = setTimeout(() => this._gongSpeichern(), sofort ? 0 : 700);
+    this._zeichnen();
+  }
+
+  async _gongSpeichern() {
+    clearTimeout(this._gUhr);
+    this._gUhr = null;
+    try {
+      await this._hass.callApi('POST', `config/automation/config/${GONG_ID}`, this._gongAutomation());
+      this._gStatus = 'Gespeichert';
+    } catch (e) {
+      this._gStatus = `Nicht gespeichert: ${e?.body?.message || e?.message || 'unbekannter Fehler'}`;
+    }
+    this._zeichnen();
+  }
+
+  async _gongTest() {
+    if (this._gUhr) await this._gongSpeichern();
+    const e = this._gongEnt();
+    if (e) this._dienst('automation', 'trigger', { entity_id: e, skip_condition: true });
+  }
+
+  _vorhoeren(id) {
+    const k = KLAENGE.find((x) => x.id === id);
+    const lief = this._ton && !this._ton.paused && this._ton.dataset.k === id;
+    this._ton?.pause();
+    if (lief || !k) return;
+    this._ton = new Audio(klangUrl(k, 1));
+    this._ton.dataset.k = id;
+    this._ton.play().catch(() => { /* Handy stumm oder Klang nicht erreichbar */ });
+  }
+
+  _durchsage(text) {
+    const g = this._g;
+    if (!text || !g?.stimme) return;
+    const k = KLAENGE.find((x) => x.id === (KLAENGE.find((y) => y.id === g.klang)?.schlag ? 'bahnhof' : g.klang));
+    this._dienst('media_player', 'play_media', { entity_id: g.lautsprecher, media_content_id: klangUrl(k, 1), media_content_type: 'music', announce: true });
+    setTimeout(() => this._dienst('tts', 'speak', { entity_id: g.stimme, media_player_entity_id: g.lautsprecher, message: text, cache: true }), (k.fest + 1) * 1000);
+  }
+
+  _gongSeite(raum) {
+    const st = this._hass.states;
+    const e = this._gongEnt();
+    const admin = this._hass.user?.is_admin !== false;
+    if (!this._g && !e) this._gEntwurf ||= this._gongNeu(raum);
+    const g = this._g || this._gEntwurf;
+    const wahl = (k, liste, kl = '') => `<div class="C ${kl}">${liste.map(([v, t, icon]) => `<button data-a="g" data-e="${k}" data-v="${esc(JSON.stringify(v))}" class="${g[k] === v ? 'on' : ''}" aria-pressed="${g[k] === v}">${icon ? `<ha-icon icon="${icon}"></ha-icon>` : ''}${esc(t)}</button>`).join('')}</div>`;
+    const schalter = (k, t, klein = '') => `<button class="S" role="switch" aria-checked="${!!g[k]}" data-a="g" data-e="${k}" data-v="${!g[k]}"><span>${t}${klein ? `<small>${klein}</small>` : ''}</span><i></i></button>`;
+    const spieler = this._boxen().sort((a, b) => this._name(a).localeCompare(this._name(b), 'de'));
+    const boxen = `<div class="b"><h3>Lautsprecher</h3><div class="C">${spieler.map((i) => `<button data-a="gbox" data-e="${esc(i)}" class="${g?.lautsprecher.includes(i) ? 'on' : ''}" aria-pressed="${!!g?.lautsprecher.includes(i)}"><ha-icon icon="${esc(this._icon(i))}"></ha-icon>${esc(this._name(i))}</button>`).join('')}</div></div>`;
+
+    const alt = Object.keys(st).filter((i) => dom(i) === 'automation' && i !== e);
+    const gefunden = alt.filter((i) => ALTE_ANSAGE.test(`${st[i].attributes.friendly_name} ${i}`) || g?.alt?.includes(i));
+    const bisher = !alt.length ? '' : `<div class="b"><h3>Bisherige Ansage</h3>${gefunden.map((i) => `<button class="S" role="switch" aria-checked="${this._an(i)}" data-a="schalten" data-e="${esc(i)}"><span>${esc(this._name(i))}<small>${this._an(i) ? 'Läuft noch' : 'Abgeschaltet'}</small></span><i></i></button>`).join('')}
+      <div class="F"><select data-a="galt" aria-label="Andere Automation hinzufügen"><option value="">${gefunden.length ? 'Weitere Automation zeigen …' : 'Welche Automation sagt bisher an?'}</option>${alt.filter((i) => !gefunden.includes(i)).map((i) => `<option value="${esc(i)}">${esc(this._name(i))}</option>`).join('')}</select></div>
+      <p>Schalte die alte Ansage hier ab, sonst hörst du beide.</p></div>`;
+
+    if (!e) {
+      return `<section class="G"><div class="b"><div class="kopf">${BILDER.gong({ an: true })}<div><b>Gong &amp; Ansage</b><small>Klang, Text und Zeiten selbst bestimmen</small></div></div>
+        <p>${admin ? 'Wähle deinen Lautsprecher und tippe auf „Einrichten“. Dabei wird in Home Assistant eine Automation „Gong &amp; Ansage“ angelegt.' : 'Zum Einrichten muss sich ein Administrator anmelden.'}</p>
+        ${admin ? `<button class="gross" data-a="gneu" ${g.lautsprecher.length ? '' : 'disabled'}>Einrichten</button>` : ''}${this._gStatus ? `<p role="status">${esc(this._gStatus)}</p>` : ''}</div>${boxen}${bisher}</section>`;
+    }
+    const kopf = `<div class="b"><div class="kopf">${BILDER.gong({ an: this._gongLaeuft() })}<div><b>Gong &amp; Ansage</b><small role="status">${esc(this._gongText())}${this._gStatus ? ` · ${esc(this._gStatus)}` : ''}</small></div><button role="switch" aria-checked="${this._an(e)}" aria-label="Gong und Ansage" data-a="schalten" data-e="${esc(e)}"><i></i></button></div>
+      <div class="C" style="margin-top:12px"><button data-a="gtest"><ha-icon icon="mdi:play"></ha-icon>Jetzt anhören</button>${g && admin ? `<button data-a="g" data-e="pause" data-v="${esc(JSON.stringify(g.pause === heute() ? '' : heute()))}" class="${g.pause === heute() ? 'on' : ''}" aria-pressed="${g.pause === heute()}"><ha-icon icon="mdi:sleep"></ha-icon>Heute stumm</button>` : ''}</div></div>`;
+    if (!g || !admin) return `<section class="G">${kopf}</section>`;
+
+    const k = KLAENGE.find((x) => x.id === g.klang) || KLAENGE[0];
+    const stimmen = this._stimmen();
+    const wetter = Object.values(st).find((x) => dom(x.entity_id || '') === 'weather' && num(x.attributes.temperature) !== null);
+    const vorlagen = ANSAGEN.filter(([, t]) => wetter || !t.includes('{temperatur}'));
+    const eigen = !ANSAGEN.some(([, t]) => t === g.text);
+    const d = new Date(); d.setMinutes(0);
+    const h = d.getHours();
+    const probe = g.text.replace(/{uhrzeit}/g, this._gongZeit(d)).replace(/{gruss}/g, h >= 4 && h < 11 ? 'Guten Morgen' : h >= 11 && h < 18 ? 'Guten Tag' : 'Guten Abend').replace(/{temperatur}/g, wetter ? this._zahl(wetter.attributes.temperature, 0) : '–');
+    const stunden = (key) => `<select data-a="gsel" data-e="${key}" aria-label="${key === 'von' ? 'Von' : 'Bis'}">${[...Array(24)].map((_, i) => `<option value="${i}" ${g[key] === i ? 'selected' : ''}>${i} Uhr</option>`).join('')}</select>`;
+    const ansage = g.art === 'gong' ? '' : !stimmen.length
+      ? '<p>Für die Ansage fehlt noch eine Stimme. Füge in Home Assistant unter Einstellungen → Geräte &amp; Dienste „Google Translate Text-to-Speech“ hinzu.</p>'
+      : `<div class="C" style="margin-top:12px">${vorlagen.map(([n, t]) => `<button data-a="g" data-e="text" data-v="${esc(JSON.stringify(t))}" class="${g.text === t ? 'on' : ''}" aria-pressed="${g.text === t}">${n}</button>`).join('')}<button data-a="geigen" class="${eigen ? 'on' : ''}" aria-pressed="${eigen}">Eigener Text</button></div>
+        ${eigen ? `<div class="F"><input type="text" maxlength="200" data-a="gtext" value="${esc(g.text)}" aria-label="Eigener Ansagetext"></div><p>Platzhalter: {uhrzeit}, {gruss}, {temperatur}</p>` : ''}<p>Klingt so: „${esc(probe)}“</p>
+        ${stimmen.length > 1 ? `<div class="F">Stimme<select data-a="gsel" data-e="stimme" aria-label="Stimme">${stimmen.map((i) => `<option value="${esc(i)}" ${g.stimme === i ? 'selected' : ''}>${esc(this._name(i))}</option>`).join('')}</select></div>` : ''}`;
+
+    return `<section class="G">${kopf}
+      <div class="b"><h3>Klang</h3>${wahl('klang', KLAENGE.map((x) => [x.id, x.name, x.icon]))}<p>Antippen spielt den Klang auf diesem Gerät vor.</p>${k.schlag ? schalter('zaehlen', 'Stunden mitzählen', 'Um 3 Uhr drei Schläge, um 4 Uhr vier') : ''}</div>
+      <div class="b"><h3>Was soll kommen?</h3>${wahl('art', [['gong', 'Nur Gong'], ['beides', 'Gong + Ansage'], ['ansage', 'Nur Ansage']], 'd3')}${ansage}</div>
+      <div class="b"><h3>Wann?</h3>${wahl('takt', [[60, 'Jede Stunde'], [30, 'Alle 30 Min'], [15, 'Alle 15 Min']], 'd3')}<div class="F">Von${stunden('von')}bis${stunden('bis')}</div>${schalter('still', 'Musik nicht unterbrechen', 'Fällt aus, wenn der Lautsprecher gerade spielt')}</div>
+      <div class="b"><h3>Lautstärke</h3>${this._regler('glaut', 'gong', g.laut, 'Lautstärke des Gongs', '#ffd479').replace('<label>', '<label class="lt">')}<p>Danach stellt sich die vorherige Lautstärke wieder ein.</p></div>
+      ${boxen}
+      ${stimmen.length ? `<div class="b"><h3>Durchsage jetzt</h3><div class="C">${DURCHSAGEN.map((t) => `<button data-a="durchsage" data-v="${esc(t)}"><ha-icon icon="mdi:bullhorn"></ha-icon>${esc(t)}</button>`).join('')}</div><div class="F"><input type="text" maxlength="200" data-a="dtext" placeholder="Eigene Durchsage" aria-label="Eigene Durchsage" value="${esc(this._dText || '')}">${this._knopf('dsenden', '', 'mdi:send', 'Durchsage senden', 'an')}</div></div>` : ''}
+      ${bisher}</section>`;
+  }
+
   /* ---------- Räume sortieren ---------- */
   async _ordnungLaden() {
     try {
@@ -827,6 +1091,7 @@ class RaumDashboard extends HTMLElement {
 
   /* ---------- Räume wechseln ---------- */
   _wechsel(id) {
+    this.shadowRoot.activeElement?.blur();
     this._raum = id;
     this._zeigen = true;
     try { localStorage.setItem('raum-dashboard-raum', id); } catch (_) { /* nicht verfügbar */ }
@@ -894,7 +1159,7 @@ class RaumDashboard extends HTMLElement {
     if (e.target.closest('.griff')) { e.preventDefault(); this._ziehen(e); return; }
     clearTimeout(this._frei);
     this._lang = false;
-    if (e.target.closest('button,input')) this._belegt = true; // während des Drückens nicht neu zeichnen
+    if (e.target.closest('button,input[type=range]')) this._belegt = true; // während des Drückens nicht neu zeichnen
     const b = e.target.closest('.o[data-e]');
     clearTimeout(this._halten);
     if (b) this._halten = setTimeout(() => { this._lang = true; this._info(b.dataset.e); }, 600);
@@ -914,6 +1179,23 @@ class RaumDashboard extends HTMLElement {
       case 'tor':
         this._frage = { id, v }; this._zeichnen();
         this.shadowRoot.querySelector('[data-a=nein]')?.focus({ preventScroll: true }); break;
+      case 'g':
+        this._g[id] = JSON.parse(v);
+        if (id === 'klang') this._vorhoeren(this._g.klang);
+        this._gongMerken(id === 'pause'); break;
+      case 'geigen': this._g.text = `${this._g.text} `; this._zeichnen(); this.shadowRoot.querySelector('[data-a=gtext]')?.focus(); break;
+      case 'gbox': {
+        const g = this._g || this._gEntwurf;
+        const l = g.lautsprecher.includes(id) ? g.lautsprecher.filter((i) => i !== id) : [...g.lautsprecher, id];
+        if (this._g && !l.length) break; // einer muss bleiben
+        g.lautsprecher = l;
+        if (this._g) this._gongMerken(); else this._zeichnen();
+        break;
+      }
+      case 'gneu': this._g = this._gEntwurf; this._gEntwurf = null; this._gongMerken(true); break;
+      case 'gtest': this._gongTest(); break;
+      case 'durchsage': this._durchsage(v); break;
+      case 'dsenden': this._durchsage((this._dText || '').trim()); this._dText = ''; this._zeichnen(); break;
       case 'sort': this._sort = true; this._zeichnen(); break;
       case 'sortnein': this._sort = false; this._zeichnen(); break;
       case 'sortok': {
@@ -939,7 +1221,7 @@ class RaumDashboard extends HTMLElement {
         break;
       }
       case 'raum': this._tab = 'start'; this._wechsel(v); break;
-      case 'tab': this._tab = v; this._zeigen = true; this._zeichnen(); break;
+      case 'tab': this.shadowRoot.activeElement?.blur(); this._tab = v; this._zeigen = true; this._zeichnen(); break;
       case 'info': this._info(id); break;
       case 'schalten': this._dienst(dom(id), this._an(id) ? 'turn_off' : 'turn_on', { entity_id: id }); break;
       case 'szene': this._dienst(dom(id), 'turn_on', { entity_id: id }); break;
@@ -969,6 +1251,8 @@ class RaumDashboard extends HTMLElement {
 
   _schieben(e) {
     const n = e.target;
+    if (n.dataset.a === 'dtext') this._dText = n.value;
+    if (n.type !== 'range') return;
     this._belegt = true;
     n.style.setProperty('--w', `${n.value}%`);
     n.parentElement.querySelector('output').textContent = `${n.value}%`;
@@ -976,12 +1260,23 @@ class RaumDashboard extends HTMLElement {
 
   _gesetzt(e) {
     const { a, e: id } = e.target.dataset;
+    if (a === 'dtext') return;
+    if (a === 'gsel' || a === 'gtext' || a === 'galt') {
+      const v = e.target.value;
+      if (a === 'gsel') this._g[id] = id === 'stimme' ? v : Number(v);
+      if (a === 'gtext') this._g.text = v.trim() || ANSAGEN[0][1];
+      if (a === 'galt') { if (!v) return; const g = this._g || this._gEntwurf; g.alt = [...(g.alt || []), v]; }
+      e.target.blur();
+      if (this._g) this._gongMerken(); else this._zeichnen();
+      return;
+    }
     const w = Number(e.target.value);
     this._belegt = false;
     this._ziel[a + id] = { wert: w, zeit: Date.now() };
     setTimeout(() => this._zeichnen(), 3100);
     if (a === 'hell') this._dienst('light', w ? 'turn_on' : 'turn_off', w ? { entity_id: id, brightness_pct: w } : { entity_id: id });
     if (a === 'position') this._dienst('cover', 'set_cover_position', { entity_id: id, position: w });
+    if (a === 'glaut') { this._g.laut = w; this._gongMerken(); }
     if (a === 'laut') this._dienst('media_player', 'volume_set', { entity_id: id, volume_level: w / 100 });
   }
 }
