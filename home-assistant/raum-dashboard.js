@@ -1,11 +1,14 @@
 /*
- * Raum-Dashboard für Home Assistant  (Version 1.2)
+ * Raum-Dashboard für Home Assistant  (Version 1.3)
  *
  * Liest Bereiche, Geräte und Entitäten selbst aus Home Assistant aus.
  *
  * Einbau:  Datei nach  /config/www/raum-dashboard.js  kopieren,
  *          Ressource   /local/raum-dashboard.js  (JavaScript-Modul) anlegen,
  *          Karte       type: custom:raum-dashboard
+ *
+ * Die Reihenfolge der Räume lässt sich im Dashboard ändern (Knopf rechts oben neben den Räumen).
+ * Sie wird im Benutzerkonto von Home Assistant gespeichert und gilt so auf allen Geräten.
  *
  * Optionale Einstellungen der Karte:
  *   bereiche:    [wohnzimmer, kueche]    nur diese Räume, in dieser Reihenfolge (Bereichs-ID)
@@ -190,7 +193,9 @@ button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2
 button:disabled{opacity:.4;cursor:default}
 ha-icon{display:inline-flex;--mdc-icon-size:24px;pointer-events:none}
 .s{display:flex;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.s::-webkit-scrollbar{display:none}
-.r{gap:22px;margin:0 -14px;padding:0 18px}
+.v{display:flex;align-items:center;margin:0 -14px}
+.r{flex:1;gap:22px;padding:0 18px}
+.v>button{flex:none;width:52px;height:48px;display:grid;place-items:center;color:var(--t2);box-shadow:-10px 0 12px -4px var(--g);position:relative}
 .r button{flex:none;height:48px;color:var(--t2);font-weight:500;font-size:15px;border-bottom:3px solid transparent}
 .r button.on{color:#fff;border-color:#fff}
 .h{display:flex;align-items:center;gap:18px;padding:20px 8px 22px}
@@ -246,8 +251,16 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .u{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;background:#0b1120b3}
 .u>div{width:100%;max-width:340px;padding:24px 20px 20px;text-align:center}
 .u svg{width:92px;height:92px}.u b{display:block;margin:8px 0 6px;font-size:21px;line-height:1.2}.u p{margin:0 0 20px;font-size:15px;line-height:1.4;color:#dde2ee}
-.u span{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.u>div>span{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .u button{min-height:54px;border-radius:27px;background:var(--c);font-weight:700;font-size:16px;box-shadow:inset 0 -3px 0 var(--ck)}
+.u .j{text-align:left;padding:20px 14px 18px;max-width:420px;max-height:calc(100% - 16px);display:flex;flex-direction:column}
+.u .j>b{margin:0 6px 2px}.u .j>p{margin:0 6px 14px}
+.j ol{list-style:none;margin:0 0 16px;padding:0;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px}
+.j li{display:flex;align-items:center;gap:6px;height:56px;padding:0 6px 0 0;border-radius:18px;background:var(--o);font-size:16px;font-weight:600}
+.j li.zieht{background:var(--an);color:#2b2f3a}
+.j li i{flex:1;font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.j li .griff{width:48px;height:56px;display:grid;place-items:center;touch-action:none;cursor:grab;flex:none}
+.j li button{width:44px;height:44px;min-height:0;display:grid;place-items:center;background:none;box-shadow:none;flex:none}
 .u .ja{background:var(--an);color:#2b2f3a;box-shadow:inset 0 -3px 0 #d9ab4a}
 @media(max-width:350px){.z svg{width:78px;height:78px}.o{width:46px;height:46px}.m ha-icon{--mdc-icon-size:32px}.m b{font-size:17px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -267,13 +280,15 @@ class RaumDashboard extends HTMLElement {
     this._tab = 'start';
     this._ziel = {};      // gerade eingestellte Solltemperaturen, bis Home Assistant sie bestätigt
     this._ids = [];
+    this._ordnung = [];   // eigene Reihenfolge der Räume (Bereichs-IDs)
+    try { this._ordnung = JSON.parse(localStorage.getItem('raum-dashboard-ordnung')) || []; } catch (_) { /* nicht verfügbar */ }
     this._belegt = false; // true, solange ein Schieberegler bewegt wird
     const r = this.shadowRoot;
     r.addEventListener('click', (e) => this._klick(e));
     r.addEventListener('input', (e) => this._schieben(e));
     r.addEventListener('change', (e) => this._gesetzt(e));
     r.addEventListener('pointerdown', (e) => this._druck(e));
-    r.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this._frage) { this._frage = null; this._zeichnen(); } });
+    r.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (this._frage || this._sort)) { this._frage = null; this._sort = false; this._zeichnen(); } });
     r.addEventListener('contextmenu', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     r.addEventListener('touchstart', (e) => this._wischStart(e), { passive: true });
     r.addEventListener('touchmove', (e) => this._wischZug(e), { passive: true });
@@ -313,6 +328,7 @@ class RaumDashboard extends HTMLElement {
   set hass(h) {
     const alt = this._hass;
     this._hass = h;
+    if (!alt) this._ordnungLaden();
     const neu = !alt || alt.areas !== h.areas || alt.entities !== h.entities || alt.devices !== h.devices
       || this._ids.some((i) => alt.states[i] !== h.states[i])
       || Object.keys(alt.states).length !== Object.keys(h.states).length;
@@ -369,6 +385,8 @@ class RaumDashboard extends HTMLElement {
     const liste = wunsch
       ? wunsch.map((w) => alle.find((a) => a.area_id === w || a.name === w)).filter(Boolean)
       : alle.filter((a) => raeume[a.area_id]).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+    const platz = (a) => { const i = this._ordnung.indexOf(a.area_id); return i < 0 ? 1e6 : i; };
+    if (this._ordnung.length) liste.sort((a, b) => platz(a) - platz(b)); // neue Räume landen hinten
     this._raeume = [{ id: ALLE, name: 'Haus', icon: 'mdi:home-outline' }, ...liste.map((a) => ({
       id: a.area_id, name: a.name, temp: a.temperature_entity_id, feucht: a.humidity_entity_id,
       icon: a.icon || (RAUM_ICONS.find(([re]) => re.test(a.name)) || [])[1] || 'mdi:floor-plan',
@@ -460,6 +478,7 @@ class RaumDashboard extends HTMLElement {
   /* ---------- Anzeige ---------- */
   _zeichnen() {
     if (!this._hass || !this._config || this._belegt) return;
+    if (this._sort && this.shadowRoot.querySelector('.j')) return; // beim Sortieren nicht neu zeichnen
     this._einlesen();
     const raum = this._raeume.find((r) => r.id === this._raum);
     const inh = this._inhalt[raum.id] || {};
@@ -473,11 +492,11 @@ class RaumDashboard extends HTMLElement {
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
     const html = `<div class="w"><div class="i">
-      <nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>
+      <div class="v"><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : 'Übersicht'}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? 'on' : ''}" ${t.id === this._tab ? 'aria-current="true"' : ''}><span>${BILDER[t.bild](this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join('')}</nav>
       <main>${kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
-    </div>${this._frage ? this._frageHtml() : ''}</div>`;
+    </div>${this._frage ? this._frageHtml() : ''}${this._sort ? this._sortHtml() : ''}</div>`;
 
     const r = this.shadowRoot;
     const pos = [...r.querySelectorAll('.s')].map((n) => n.scrollLeft);
@@ -683,6 +702,62 @@ class RaumDashboard extends HTMLElement {
     }).join('')}</section>`;
   }
 
+  /* ---------- Räume sortieren ---------- */
+  async _ordnungLaden() {
+    try {
+      const d = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'raum_dashboard' });
+      const o = d?.value?.reihenfolge;
+      if (!Array.isArray(o) || o.join() === this._ordnung.join()) return;
+      this._ordnung = o;
+      this._zeigen = true;
+      this._zeichnen();
+    } catch (_) { /* ohne gespeicherte Reihenfolge: alphabetisch */ }
+  }
+
+  async _ordnungSpeichern(ids) {
+    this._ordnung = ids;
+    try { localStorage.setItem('raum-dashboard-ordnung', JSON.stringify(ids)); } catch (_) { /* nicht verfügbar */ }
+    try {
+      await this._hass.callWS({ type: 'frontend/set_user_data', key: 'raum_dashboard', value: { reihenfolge: ids } });
+    } catch (e) {
+      this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: 'Die Reihenfolge ist nur auf diesem Gerät gespeichert.' }, bubbles: true, composed: true }));
+    }
+  }
+
+  _sortHtml() {
+    return `<div class="u" role="dialog" aria-modal="true" aria-labelledby="so"><div class="b j"><b id="so">Räume sortieren</b><p>Am Griff ziehen oder die Pfeile antippen.</p>
+      <ol>${this._raeume.slice(1).map((r) => `<li data-id="${esc(r.id)}"><span class="griff"><ha-icon icon="mdi:drag"></ha-icon></span><i>${esc(r.name)}</i><button data-a="hoch" aria-label="${esc(r.name)} nach oben"><ha-icon icon="mdi:arrow-up"></ha-icon></button><button data-a="runter" aria-label="${esc(r.name)} nach unten"><ha-icon icon="mdi:arrow-down"></ha-icon></button></li>`).join('')}</ol>
+      <span><button data-a="sortnein">Abbrechen</button><button class="ja" data-a="sortok">Speichern</button></span></div></div>`;
+  }
+
+  // Verschoben werden immer die Nachbarn, nie die gezogene Zeile: sonst verliert sie den Finger
+  _ziehen(e) {
+    const li = e.target.closest('li');
+    const ol = li.parentElement;
+    li.classList.add('zieht');
+    let y = e.clientY;
+    let lauf;
+    const pruefen = () => {
+      const vor = li.previousElementSibling;
+      const nach = li.nextElementSibling;
+      if (vor && y < vor.getBoundingClientRect().bottom - 14) li.after(vor);
+      else if (nach && y > nach.getBoundingClientRect().top + 14) li.before(nach);
+      const k = ol.getBoundingClientRect();
+      if (y < k.top + 36) ol.scrollTop -= 7; else if (y > k.bottom - 36) ol.scrollTop += 7;
+      lauf = requestAnimationFrame(pruefen);
+    };
+    const zug = (ev) => { y = ev.clientY; };
+    const ende = () => {
+      cancelAnimationFrame(lauf);
+      li.classList.remove('zieht');
+      window.removeEventListener('pointermove', zug);
+      for (const n of ['pointerup', 'pointercancel']) window.removeEventListener(n, ende);
+    };
+    window.addEventListener('pointermove', zug);
+    for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, ende);
+    pruefen();
+  }
+
   /* ---------- Räume wechseln ---------- */
   _wechsel(id) {
     this._raum = id;
@@ -698,7 +773,7 @@ class RaumDashboard extends HTMLElement {
     // Nicht am Bildschirmrand (Seitenmenü, Zurück-Geste), nicht auf Leisten und Schiebereglern
     const rand = t.clientX < 24 || t.clientX > window.innerWidth - 24;
     if (e.touches.length > 1) { this._wischEnde(false); return; }
-    this._wisch = rand || this._frage || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
+    this._wisch = rand || this._frage || this._sort || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
   }
 
   _wischZug(e) {
@@ -749,6 +824,7 @@ class RaumDashboard extends HTMLElement {
   }
 
   _druck(e) {
+    if (e.target.closest('.griff')) { e.preventDefault(); this._ziehen(e); return; }
     clearTimeout(this._frei);
     this._lang = false;
     if (e.target.closest('button,input')) this._belegt = true; // während des Drückens nicht neu zeichnen
@@ -771,6 +847,20 @@ class RaumDashboard extends HTMLElement {
       case 'tor':
         this._frage = { id, v }; this._zeichnen();
         this.shadowRoot.querySelector('[data-a=nein]')?.focus({ preventScroll: true }); break;
+      case 'sort': this._sort = true; this._zeichnen(); break;
+      case 'sortnein': this._sort = false; this._zeichnen(); break;
+      case 'sortok': {
+        const ids = [...this.shadowRoot.querySelectorAll('.j li')].map((n) => n.dataset.id);
+        this._sort = false; this._zeigen = true;
+        this._ordnungSpeichern(ids);
+        this._zeichnen(); break;
+      }
+      case 'hoch': case 'runter': {
+        const li = b.closest('li');
+        if (a === 'hoch') li.previousElementSibling?.before(li); else li.nextElementSibling?.after(li);
+        li.scrollIntoView({ block: 'nearest' });
+        b.focus({ preventScroll: true }); break;
+      }
       case 'nein': this._frage = null; this._zeichnen(); break;
       case 'ja': {
         const f = this._frage;
