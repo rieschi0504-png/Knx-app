@@ -1,4 +1,4 @@
-/* Raum-Dashboard 1.6 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
+/* Raum-Dashboard 1.7 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
 const ALLE = "__haus__";
 const KATEGORIEN = [
   { id: "licht", name: "Licht", bild: "lampen" },
@@ -37,6 +37,8 @@ const ANSAGEN = [
 ];
 const DURCHSAGEN = ["Essen ist fertig!", "Kommt mal bitte!", "Wir müssen los!", "Schlafenszeit!"];
 const GONG_ID = "raum_gong";
+const DURCHSAGE_ID = "raum_durchsage";
+const GONG_ORDNER = "media-source://media_source/local/raum_gong";
 const ALTE_ANSAGE = /gong|st(u|ü|ue)nd|uhrzeit|ansage|glocke|hourly|chime/i;
 const klangUrl = (k, n) => new URL(`klaenge/${k.id}${k.schlag ? `-${n}` : ""}.mp3`, import.meta.url).href;
 const heute = () => {
@@ -468,7 +470,7 @@ class RaumDashboard extends HTMLElement {
         return SENSOR_KLASSEN.includes(k) ? "sensoren" : null;
       case "scene":
       case "script":
-        return "szenen";
+        return id === `script.${DURCHSAGE_ID}` ? null : "szenen";
       default:
         return null;
     }
@@ -902,7 +904,7 @@ class RaumDashboard extends HTMLElement {
   /* ---------- Gong & Ansage ---------- */
   _gongEnt() {
     const st = this._hass.states;
-    return Object.keys(st).find((i) => dom(i) === "automation" && st[i].attributes.id === GONG_ID) || null;
+    return Object.keys(st).find((i) => dom(i) === "automation" && st[i].attributes.id === GONG_ID && !st[i].attributes.restored) || null;
   }
   _gongLaeuft() {
     var _a;
@@ -982,19 +984,77 @@ class RaumDashboard extends HTMLElement {
     const n = this._gongNaechster();
     return n || "An";
   }
+  /* Adresse des Klangs: am liebsten die Kopie auf dem eigenen Server, sonst aus dem Internet. {n} = Zahl der Schläge */
+  _klangQuelle(k) {
+    var _a;
+    return ((_a = this._g.lokal) == null ? void 0 : _a.includes(k.id)) ? `${GONG_ORDNER}/${k.id}${k.schlag ? "-{n}" : ""}.mp3` : klangUrl(k, "{n}").replace("%7Bn%7D", "{n}");
+  }
+  /* Klang in den Medienordner von Home Assistant kopieren: Viele Lautsprecher spielen nur Adressen aus dem Heimnetz */
+  async _klangKopieren(k) {
+    var _a;
+    if (((_a = this._g.lokal) == null ? void 0 : _a.includes(k.id)) || !this._hass.fetchWithAuth) return;
+    for (const n of k.schlag ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1]) {
+      const url = klangUrl(k, n);
+      const ton = await fetch(url);
+      if (!ton.ok) throw new Error("Klang nicht erreichbar");
+      const f = new FormData();
+      f.append("media_content_id", GONG_ORDNER);
+      f.append("file", new File([await ton.blob()], url.split("/").pop(), { type: "audio/mpeg" }));
+      const a = await this._hass.fetchWithAuth("/api/media_source/local_source/upload", { method: "POST", body: f });
+      if (!a.ok) throw new Error(`Kopieren abgelehnt (${a.status})`);
+    }
+    this._g.lokal = [...this._g.lokal || [], k.id];
+  }
+  /* Gemeinsamer Ablauf für Gong und Durchsage. Danach ist der Lautsprecher wieder wie vorher: Lautstärke, Quelle, Ein/Aus. */
+  _gongAblauf() {
+    const alle = { entity_id: "{{ gong.lautsprecher }}" };
+    const einer = { entity_id: "{{ repeat.item.i }}" };
+    const spielt = "gong.lautsprecher | select('is_state', ['playing', 'buffering']) | list | count";
+    const fuerJeden = (filter, action, data) => ({ repeat: { for_each: `{{ ${filter} | list }}`, sequence: [{ action, continue_on_error: true, target: einer, ...data ? { data } : {} }] } });
+    return [
+      { variables: {
+        vorher: "{% set ns = namespace(l=[]) %}{% for i in gong.lautsprecher %}{% set f = state_attr(i, 'supported_features') | int(0) %}{% set ns.l = ns.l + [{'i': i, 'aus': is_state(i, ['off', 'standby']), 'an_geht': f | bitwise_and(128) > 0, 'aus_geht': f | bitwise_and(256) > 0, 'quelle': (state_attr(i, 'source') or '') if is_state(i, 'playing') and f | bitwise_and(2048) > 0 else ''}] %}{% endfor %}{{ ns.l }}",
+        // Lautsprecher mit eigener Ansagefunktion (z. B. Sonos) melden währenddessen nicht „playing“
+        eigene_ansage: "{{ gong.lautsprecher | map('state_attr', 'supported_features') | map('int', 0) | map('bitwise_and', 1048576) | select('eq', 0) | list | count == 0 }}"
+      } },
+      { if: "{{ vorher | selectattr('aus') | selectattr('an_geht') | list | count > 0 }}", then: [
+        fuerJeden("vorher | selectattr('aus') | selectattr('an_geht')", "media_player.turn_on"),
+        { wait_template: "{{ gong.lautsprecher | select('is_state', ['off', 'standby']) | list | count == 0 }}", timeout: { seconds: 8 }, continue_on_timeout: true },
+        { delay: { seconds: 1 } }
+      ] },
+      // Die Lautstärke ist erst bekannt, wenn der Lautsprecher an ist
+      { variables: { pegel: "{% set ns = namespace(l=[]) %}{% for i in gong.lautsprecher %}{% set v = state_attr(i, 'volume_level') %}{% if v is number %}{% set ns.l = ns.l + [{'i': i, 'v': v}] %}{% endif %}{% endfor %}{{ ns.l }}" } },
+      { action: "media_player.volume_set", continue_on_error: true, target: alle, data: { volume_level: "{{ gong.laut / 100 }}" } },
+      { if: "{{ art != 'ansage' }}", then: [
+        { action: "media_player.play_media", continue_on_error: true, target: alle, data: { media_content_id: "{{ gong.datei | replace('{n}', n | string) }}", media_content_type: "music", announce: true } },
+        { if: "{{ not eigene_ansage }}", then: [{ wait_template: `{{ ${spielt} > 0 }}`, timeout: { seconds: 8 }, continue_on_timeout: true }] },
+        { delay: { seconds: "{{ gong.fest + gong.schlag * n }}" } },
+        { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 1 } }], else: [{ wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 5 }, continue_on_timeout: true }] }
+      ] },
+      { if: "{{ art != 'gong' and gong.stimme != '' }}", then: [
+        { action: "tts.speak", continue_on_error: true, target: { entity_id: "{{ gong.stimme }}" }, data: { media_player_entity_id: "{{ gong.lautsprecher }}", message: "{{ nachricht }}", cache: true, ...this._g.sprache ? { language: this._g.sprache } : {} } },
+        { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 6 } }], else: [
+          { wait_template: `{{ ${spielt} > 0 }}`, timeout: { seconds: 10 }, continue_on_timeout: true },
+          { wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 25 }, continue_on_timeout: true }
+        ] },
+        { delay: { seconds: 1 } }
+      ] },
+      fuerJeden("pegel", "media_player.volume_set", { volume_level: "{{ repeat.item.v }}" }),
+      fuerJeden("vorher | selectattr('quelle')", "media_player.select_source", { source: "{{ repeat.item.quelle }}" }),
+      fuerJeden("vorher | selectattr('aus') | selectattr('aus_geht')", "media_player.turn_off")
+    ];
+  }
   /* Die Automation, die in Home Assistant angelegt wird. Alle Einstellungen stehen in „variables“. */
   _gongAutomation() {
     const g = this._g;
     const k = KLAENGE.find((x) => x.id === g.klang) || KLAENGE[0];
-    const zaehlt = !!(k.schlag && g.zaehlen);
     const test = "trigger.platform is not defined or not trigger.platform";
-    const spieler = { entity_id: "{{ gong.lautsprecher }}" };
     return {
       alias: "Gong & Ansage",
       description: "Wird im Raum-Dashboard unter „Gong“ eingestellt. Änderungen hier werden dort überschrieben.",
       mode: "single",
       max_exceeded: "silent",
-      variables: { gong: { ...g, datei: klangUrl(k, "{n}").replace("%7Bn%7D", "{n}"), zaehlt, fest: k.fest, schlag: k.schlag } },
+      variables: { gong: { ...g, datei: this._klangQuelle(k), zaehlt: !!(k.schlag && g.zaehlen), fest: k.fest, schlag: k.schlag } },
       triggers: [{ trigger: "time_pattern", minutes: "/15" }],
       conditions: [{
         condition: "template",
@@ -1002,28 +1062,34 @@ class RaumDashboard extends HTMLElement {
       }],
       actions: [
         { variables: {
+          art: "{{ gong.art }}",
           n: `{{ ((now().hour + 11) % 12 + 1) if gong.zaehlt and (now().minute == 0 or ${test}) else 1 }}`,
-          vorher: "{% set ns = namespace(l=[]) %}{% for i in gong.lautsprecher %}{% set v = state_attr(i, 'volume_level') %}{% set ns.l = ns.l + [{'i': i, 'v': v if v is number else -1}] %}{% endfor %}{{ ns.l }}",
           uhrzeit: "{{ now().hour }} Uhr{{ ' ' ~ now().minute if now().minute > 0 }}",
           gruss: "{% set h = now().hour %}{{ 'Guten Morgen' if 4 <= h < 11 else 'Guten Tag' if 11 <= h < 18 else 'Guten Abend' }}",
           temperatur: "{% set t = states.weather | map(attribute='attributes.temperature') | select('number') | list %}{{ ('minus ' if t[0] | round(0) < 0 else '') ~ (t[0] | round(0) | int | abs) if t else 'unbekannt viele' }}"
         } },
-        { action: "media_player.volume_set", continue_on_error: true, target: spieler, data: { volume_level: "{{ gong.laut / 100 }}" } },
-        { if: "{{ gong.art != 'ansage' }}", then: [
-          { action: "media_player.play_media", continue_on_error: true, target: spieler, data: { media_content_id: "{{ gong.datei | replace('{n}', n | string) }}", media_content_type: "music", announce: true } },
-          { delay: { seconds: "{{ gong.fest + gong.schlag * n + 1 }}" } }
-        ] },
-        { if: "{{ gong.art != 'gong' and gong.stimme != '' }}", then: [
-          { action: "tts.speak", continue_on_error: true, target: { entity_id: "{{ gong.stimme }}" }, data: { media_player_entity_id: "{{ gong.lautsprecher }}", message: "{{ gong.text | replace('{uhrzeit}', uhrzeit) | replace('{gruss}', gruss) | replace('{temperatur}', temperatur) }}", cache: true } },
-          { delay: { seconds: 3 } },
-          { wait_template: "{{ gong.lautsprecher | select('is_state', ['playing', 'buffering']) | list | count == 0 }}", timeout: { seconds: 20 }, continue_on_timeout: true },
-          { delay: { seconds: 2 } }
-        ] },
-        { repeat: { for_each: "{{ vorher | selectattr('v', 'ge', 0) | list }}", sequence: [
-          { action: "media_player.volume_set", continue_on_error: true, target: { entity_id: "{{ repeat.item.i }}" }, data: { volume_level: "{{ repeat.item.v }}" } }
-        ] } }
+        { variables: { nachricht: "{{ gong.text | replace('{uhrzeit}', uhrzeit) | replace('{gruss}', gruss) | replace('{temperatur}', temperatur) }}" } },
+        ...this._gongAblauf()
       ]
     };
+  }
+  /* Skript „Durchsage“: lässt sich auch in eigenen Automationen verwenden (Feld „text“) */
+  _durchsageSkript() {
+    const g = this._g;
+    const k = this._durchsageKlang();
+    return {
+      alias: "Durchsage",
+      description: "Vom Raum-Dashboard angelegt. Sagt den Text nach einem kurzen Gong an.",
+      icon: "mdi:bullhorn",
+      mode: "queued",
+      fields: { text: { name: "Text", required: true, selector: { text: null } } },
+      variables: { gong: { lautsprecher: g.lautsprecher, stimme: g.stimme, laut: g.laut, datei: this._klangQuelle(k), fest: k.fest, schlag: k.schlag }, art: "beides", n: 1, nachricht: "{{ text | default('Achtung') }}" },
+      sequence: this._gongAblauf()
+    };
+  }
+  _durchsageKlang() {
+    const k = KLAENGE.find((x) => x.id === this._g.klang);
+    return k && !k.schlag ? k : KLAENGE.find((x) => x.id === "bahnhof");
   }
   _gongMerken(sofort) {
     clearTimeout(this._gUhr);
@@ -1031,15 +1097,47 @@ class RaumDashboard extends HTMLElement {
     this._gUhr = setTimeout(() => this._gongSpeichern(), sofort ? 0 : 700);
     this._zeichnen();
   }
-  async _gongSpeichern() {
-    var _a;
+  _gongSpeichern() {
     clearTimeout(this._gUhr);
     this._gUhr = null;
+    this._gKette = (this._gKette || Promise.resolve()).then(() => this._gongSchreiben());
+    return this._gKette;
+  }
+  /* Deutsche Aussprache festlegen, auch wenn die Stimme in Home Assistant auf Englisch steht */
+  async _spracheWaehlen() {
+    var _a, _b;
+    const g = this._g;
+    if (!g.stimme || g.sprache_von === g.stimme) return;
+    try {
+      const a = await this._hass.callWS({ type: "tts/engine/list", language: "de", country: "DE" });
+      const l = ((_b = (_a = a == null ? void 0 : a.providers) == null ? void 0 : _a.find((x) => x.engine_id === g.stimme)) == null ? void 0 : _b.supported_languages) || [];
+      g.sprache = l.find((x) => /^de([-_]de)?$/i.test(x)) || l[0] || "";
+      g.sprache_von = g.stimme;
+    } catch (_) {
+      g.sprache = "";
+    }
+  }
+  async _gongSchreiben() {
+    var _a, _b;
+    let hinweis = "";
+    await this._spracheWaehlen();
+    try {
+      for (const k of /* @__PURE__ */ new Set([KLAENGE.find((x) => x.id === this._g.klang) || KLAENGE[0], this._durchsageKlang()])) {
+        if (!((_a = this._g.lokal) == null ? void 0 : _a.includes(k.id)) && this._hass.fetchWithAuth) {
+          this._gStatus = "Klang wird kopiert …";
+          this._zeichnen();
+        }
+        await this._klangKopieren(k);
+      }
+    } catch (_) {
+      hinweis = " (Klang kommt aus dem Internet)";
+    }
     try {
       await this._hass.callApi("POST", `config/automation/config/${GONG_ID}`, this._gongAutomation());
-      this._gStatus = "Gespeichert";
+      if (this._g.stimme) await this._hass.callApi("POST", `config/script/config/${DURCHSAGE_ID}`, this._durchsageSkript());
+      this._gStatus = `Gespeichert${hinweis}`;
     } catch (e) {
-      this._gStatus = `Nicht gespeichert: ${((_a = e == null ? void 0 : e.body) == null ? void 0 : _a.message) || (e == null ? void 0 : e.message) || "unbekannter Fehler"}`;
+      this._gStatus = `Nicht gespeichert: ${((_b = e == null ? void 0 : e.body) == null ? void 0 : _b.message) || (e == null ? void 0 : e.message) || "unbekannter Fehler"}`;
     }
     this._zeichnen();
   }
@@ -1059,15 +1157,26 @@ class RaumDashboard extends HTMLElement {
     this._ton.play().catch(() => {
     });
   }
-  _durchsage(text) {
-    const g = this._g;
-    if (!text || !(g == null ? void 0 : g.stimme)) return;
-    const k = KLAENGE.find((x) => {
-      var _a;
-      return x.id === (((_a = KLAENGE.find((y) => y.id === g.klang)) == null ? void 0 : _a.schlag) ? "bahnhof" : g.klang);
-    });
-    this._dienst("media_player", "play_media", { entity_id: g.lautsprecher, media_content_id: klangUrl(k, 1), media_content_type: "music", announce: true });
-    setTimeout(() => this._dienst("tts", "speak", { entity_id: g.stimme, media_player_entity_id: g.lautsprecher, message: text, cache: true }), (k.fest + 1) * 1e3);
+  async _durchsage(text) {
+    var _a;
+    if (!text || !((_a = this._g) == null ? void 0 : _a.stimme)) return;
+    const skript = this._hass.states[`script.${DURCHSAGE_ID}`];
+    if (this._gUhr || !skript || skript.attributes.restored) await this._gongSpeichern();
+    this._dienst("script", DURCHSAGE_ID, { text });
+  }
+  /* Lautsprecher holen den Ton bei Home Assistant ab. Kennt HA seine eigene Adresse nicht richtig, bleibt es still. */
+  async _netzPruefen() {
+    if (this._netz !== void 0) return;
+    this._netz = "";
+    if (!/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) return;
+    try {
+      const u = await this._hass.callWS({ type: "network/url" });
+      if (!(u == null ? void 0 : u.internal) || new URL(u.internal).host !== location.host) {
+        this._netz = (u == null ? void 0 : u.internal) || "unbekannt";
+        this._zeichnen();
+      }
+    } catch (_) {
+    }
   }
   _gongSeite(raum) {
     var _a;
@@ -1080,7 +1189,7 @@ class RaumDashboard extends HTMLElement {
     const schalter = (k2, t, klein = "") => `<button class="S" role="switch" aria-checked="${!!g[k2]}" data-a="g" data-e="${k2}" data-v="${!g[k2]}"><span>${t}${klein ? `<small>${klein}</small>` : ""}</span><i></i></button>`;
     const spieler = this._boxen().sort((a, b) => this._name(a).localeCompare(this._name(b), "de"));
     const boxen = `<div class="b"><h3>Lautsprecher</h3><div class="C">${spieler.map((i) => `<button data-a="gbox" data-e="${esc(i)}" class="${(g == null ? void 0 : g.lautsprecher.includes(i)) ? "on" : ""}" aria-pressed="${!!(g == null ? void 0 : g.lautsprecher.includes(i))}"><ha-icon icon="${esc(this._icon(i))}"></ha-icon>${esc(this._name(i))}</button>`).join("")}</div></div>`;
-    const alt = Object.keys(st).filter((i) => dom(i) === "automation" && i !== e);
+    const alt = Object.keys(st).filter((i) => dom(i) === "automation" && i !== e && !st[i].attributes.restored);
     const gefunden = alt.filter((i) => {
       var _a2;
       return ALTE_ANSAGE.test(`${st[i].attributes.friendly_name} ${i}`) || ((_a2 = g == null ? void 0 : g.alt) == null ? void 0 : _a2.includes(i));
@@ -1093,8 +1202,10 @@ class RaumDashboard extends HTMLElement {
         <p>${admin ? "Wähle deinen Lautsprecher und tippe auf „Einrichten“. Dabei wird in Home Assistant eine Automation „Gong &amp; Ansage“ angelegt." : "Zum Einrichten muss sich ein Administrator anmelden."}</p>
         ${admin ? `<button class="gross" data-a="gneu" ${g.lautsprecher.length ? "" : "disabled"}>Einrichten</button>` : ""}${this._gStatus ? `<p role="status">${esc(this._gStatus)}</p>` : ""}</div>${boxen}${bisher}</section>`;
     }
+    this._netzPruefen();
+    const netz = this._netz ? `<p role="alert"><b>Achtung:</b> Home Assistant nennt den Lautsprechern die Adresse ${esc(this._netz)}. Bleibt es still, trage unter Einstellungen → System → Netzwerk als lokale Adresse ${esc(location.origin)} ein.</p>` : "";
     const kopf = `<div class="b"><div class="kopf">${BILDER.gong({ an: this._gongLaeuft() })}<div><b>Gong &amp; Ansage</b><small role="status">${esc(this._gongText())}${this._gStatus ? ` · ${esc(this._gStatus)}` : ""}</small></div><button role="switch" aria-checked="${this._an(e)}" aria-label="Gong und Ansage" data-a="schalten" data-e="${esc(e)}"><i></i></button></div>
-      <div class="C" style="margin-top:12px"><button data-a="gtest"><ha-icon icon="mdi:play"></ha-icon>Jetzt anhören</button>${g && admin ? `<button data-a="g" data-e="pause" data-v="${esc(JSON.stringify(g.pause === heute() ? "" : heute()))}" class="${g.pause === heute() ? "on" : ""}" aria-pressed="${g.pause === heute()}"><ha-icon icon="mdi:sleep"></ha-icon>Heute stumm</button>` : ""}</div></div>`;
+      <div class="C" style="margin-top:12px"><button data-a="gtest"><ha-icon icon="mdi:play"></ha-icon>Jetzt anhören</button>${g && admin ? `<button data-a="g" data-e="pause" data-v="${esc(JSON.stringify(g.pause === heute() ? "" : heute()))}" class="${g.pause === heute() ? "on" : ""}" aria-pressed="${g.pause === heute()}"><ha-icon icon="mdi:sleep"></ha-icon>Heute stumm</button>` : ""}</div>${netz}</div>`;
     if (!g || !admin) return `<section class="G">${kopf}</section>`;
     const k = KLAENGE.find((x) => x.id === g.klang) || KLAENGE[0];
     const stimmen = this._stimmen();
@@ -1113,7 +1224,7 @@ class RaumDashboard extends HTMLElement {
       <div class="b"><h3>Klang</h3>${wahl("klang", KLAENGE.map((x) => [x.id, x.name, x.icon]))}<p>Antippen spielt den Klang auf diesem Gerät vor.</p>${k.schlag ? schalter("zaehlen", "Stunden mitzählen", "Um 3 Uhr drei Schläge, um 4 Uhr vier") : ""}</div>
       <div class="b"><h3>Was soll kommen?</h3>${wahl("art", [["gong", "Nur Gong"], ["beides", "Gong + Ansage"], ["ansage", "Nur Ansage"]], "d3")}${ansage}</div>
       <div class="b"><h3>Wann?</h3>${wahl("takt", [[60, "Jede Stunde"], [30, "Alle 30 Min"], [15, "Alle 15 Min"]], "d3")}<div class="F">Von${stunden("von")}bis${stunden("bis")}</div>${schalter("still", "Musik nicht unterbrechen", "Fällt aus, wenn der Lautsprecher gerade spielt")}</div>
-      <div class="b"><h3>Lautstärke</h3>${this._regler("glaut", "gong", g.laut, "Lautstärke des Gongs", "#ffd479").replace("<label>", '<label class="lt">')}<p>Danach stellt sich die vorherige Lautstärke wieder ein.</p></div>
+      <div class="b"><h3>Lautstärke</h3>${this._regler("glaut", "gong", g.laut, "Lautstärke des Gongs", "#ffd479").replace("<label>", '<label class="lt">')}<p>Danach ist der Lautsprecher wieder wie vorher: Lautstärke, Quelle, Ein oder Aus.</p></div>
       ${boxen}
       ${stimmen.length ? `<div class="b"><h3>Durchsage jetzt</h3><div class="C">${DURCHSAGEN.map((t) => `<button data-a="durchsage" data-v="${esc(t)}"><ha-icon icon="mdi:bullhorn"></ha-icon>${esc(t)}</button>`).join("")}</div><div class="F"><input type="text" maxlength="200" data-a="dtext" placeholder="Eigene Durchsage" aria-label="Eigene Durchsage" value="${esc(this._dText || "")}">${this._knopf("dsenden", "", "mdi:send", "Durchsage senden", "an")}</div></div>` : ""}
       ${bisher}</section>`;
