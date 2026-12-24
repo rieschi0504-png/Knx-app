@@ -1,4 +1,4 @@
-/* Raum-Dashboard 1.7 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
+/* Raum-Dashboard 1.8 – erzeugt aus quelle/raum-dashboard.js (esbuild, chrome69) */
 const ALLE = "__haus__";
 const KATEGORIEN = [
   { id: "licht", name: "Licht", bild: "lampen" },
@@ -38,6 +38,10 @@ const ANSAGEN = [
 const DURCHSAGEN = ["Essen ist fertig!", "Kommt mal bitte!", "Wir müssen los!", "Schlafenszeit!"];
 const GONG_ID = "raum_gong";
 const DURCHSAGE_ID = "raum_durchsage";
+const GONG_FASSUNG = 2;
+const PIPER = { thorsten: ["Thorsten", "Mann"], karlsson: ["Karlsson", "Mann"], pavoque: ["Pavoque", "Mann"], kerstin: ["Kerstin", "Frau"], ramona: ["Ramona", "Frau"], eva_k: ["Eva", "Frau"] };
+const GUETE = { high: "beste Qualität", medium: "gute Qualität", low: "einfach", x_low: "sehr einfach" };
+const LAUNEN = [["amused", "amüsiert"], ["whisper", "flüstert"], ["sleepy", "müde"], ["surprised", "überrascht"], ["angry", "wütend"], ["drunk", "betrunken"]];
 const GONG_ORDNER = "media-source://media_source/local/raum_gong";
 const ALTE_ANSAGE = /gong|st(u|ü|ue)nd|uhrzeit|ansage|glocke|hourly|chime/i;
 const klangUrl = (k, n) => new URL(`klaenge/${k.id}${k.schlag ? `-${n}` : ""}.mp3`, import.meta.url).href;
@@ -323,6 +327,7 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .C{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px}
 .C button,.T{min-height:48px;padding:7px 12px 9px;border-radius:16px;background:var(--o);font-size:15px;font-weight:500;line-height:1.2;display:flex;align-items:center;gap:9px;text-align:left;overflow-wrap:anywhere}
 .C button.on{background:var(--an);color:#2b2f3a}.C ha-icon{flex:none;--mdc-icon-size:22px}
+.C small{display:block;font-size:13px;font-weight:400;opacity:.85}.C.viele{max-height:392px;overflow-y:auto;overscroll-behavior:contain}
 .C.d3{grid-template-columns:repeat(3,1fr)}.C.d3 button{justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
 .S{display:flex;width:100%;align-items:center;gap:12px;min-height:52px;padding:4px;text-align:left;font-size:16px;line-height:1.25}.S span{flex:1}.S small{display:block;font-size:13px;color:var(--t2)}
 .S i,.kopf i{display:block;flex:none;width:56px;height:32px;border-radius:16px;background:#33405a;position:relative;transition:background .15s}.S i::after,.kopf i::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
@@ -923,16 +928,16 @@ class RaumDashboard extends HTMLElement {
     return Object.keys(this._hass.states).filter((i) => dom(i) === "tts");
   }
   async _gongLaden() {
-    var _a, _b;
+    var _a, _b, _c;
     const e = this._gongEnt();
     if (!e) return;
     try {
       const c = await this._hass.callWS({ type: "automation/config", entity_id: e });
       const g = (_b = (_a = c == null ? void 0 : c.config) == null ? void 0 : _a.variables) == null ? void 0 : _b.gong;
-      if (g) {
-        this._g = { alt: [], ...g };
-        this._zeichnen();
-      }
+      if (!g) return;
+      this._g = { alt: [], ...g };
+      if (g.fassung !== GONG_FASSUNG && ((_c = this._hass.user) == null ? void 0 : _c.is_admin) !== false) this._gongMerken(true);
+      else this._zeichnen();
     } catch (_) {
     }
   }
@@ -948,7 +953,10 @@ class RaumDashboard extends HTMLElement {
       zaehlen: true,
       art: stimmen.length ? "beides" : "gong",
       text: ANSAGEN[0][1],
-      stimme: stimmen.find((i) => /cloud|de_de|german|deutsch/i.test(i)) || stimmen[0] || "",
+      stimme: "",
+      sprecher: "",
+      weise: "",
+      sprache: "",
       takt: 60,
       von: 7,
       bis: 22,
@@ -1032,7 +1040,7 @@ class RaumDashboard extends HTMLElement {
         { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 1 } }], else: [{ wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 5 }, continue_on_timeout: true }] }
       ] },
       { if: "{{ art != 'gong' and gong.stimme != '' }}", then: [
-        { action: "tts.speak", continue_on_error: true, target: { entity_id: "{{ gong.stimme }}" }, data: { media_player_entity_id: "{{ gong.lautsprecher }}", message: "{{ nachricht }}", cache: true, ...this._g.sprache ? { language: this._g.sprache } : {} } },
+        { action: "tts.speak", continue_on_error: true, target: { entity_id: "{{ gong.stimme }}" }, data: { media_player_entity_id: "{{ gong.lautsprecher }}", message: "{{ nachricht }}", cache: true, ...this._stimmWahl(this._g) } },
         { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 6 } }], else: [
           { wait_template: `{{ ${spielt} > 0 }}`, timeout: { seconds: 10 }, continue_on_timeout: true },
           { wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 25 }, continue_on_timeout: true }
@@ -1103,24 +1111,109 @@ class RaumDashboard extends HTMLElement {
     this._gKette = (this._gKette || Promise.resolve()).then(() => this._gongSchreiben());
     return this._gKette;
   }
-  /* Deutsche Aussprache festlegen, auch wenn die Stimme in Home Assistant auf Englisch steht */
-  async _spracheWaehlen() {
+  /* Alle deutschen Stimmen aller Sprachdienste: e = Dienst, l = Sprache, v = Stimme, sp = Sprechweise */
+  _stimmenLaden() {
+    const dienste = this._stimmen().join();
+    if (this._sFuer !== dienste) {
+      this._sFuer = dienste;
+      this._sLauf = this._stimmenHolen();
+    }
+    return this._sLauf;
+  }
+  async _stimmenHolen() {
     var _a, _b;
-    const g = this._g;
-    if (!g.stimme || g.sprache_von === g.stimme) return;
+    const liste = [];
     try {
       const a = await this._hass.callWS({ type: "tts/engine/list", language: "de", country: "DE" });
-      const l = ((_b = (_a = a == null ? void 0 : a.providers) == null ? void 0 : _a.find((x) => x.engine_id === g.stimme)) == null ? void 0 : _b.supported_languages) || [];
-      g.sprache = l.find((x) => /^de([-_]de)?$/i.test(x)) || l[0] || "";
-      g.sprache_von = g.stimme;
+      for (const p of (a == null ? void 0 : a.providers) || []) {
+        if (!this._hass.states[p.engine_id] || !((_a = p.supported_languages) == null ? void 0 : _a.length)) continue;
+        const dienst = /google_(translate|uebersetzer|ubersetzer)/.test(p.engine_id) ? "Google" : this._name(p.engine_id);
+        for (const l of p.supported_languages) {
+          const w = await this._hass.callWS({ type: "tts/engine/voices", engine_id: p.engine_id, language: l }).catch(() => null);
+          if (!((_b = w == null ? void 0 : w.voices) == null ? void 0 : _b.length)) {
+            if (l === p.supported_languages[0]) liste.push({ e: p.engine_id, l, v: "", sp: "", name: dienst, info: dienst === "Google" ? "Frau, braucht Internet" : l });
+            continue;
+          }
+          for (const x of w.voices) {
+            const m = /^de_DE-(.+)-(high|medium|low|x_low)$/.exec(x.voice_id);
+            if ((m == null ? void 0 : m[1]) === "mls") continue;
+            if ((m == null ? void 0 : m[1]) === "thorsten_emotional") {
+              for (const [sp, t] of LAUNEN) liste.push({ e: p.engine_id, l, v: x.voice_id, sp, name: `Thorsten ${t}`, info: "Mann, mit Gefühl", rang: 5 });
+              continue;
+            }
+            const n = m && PIPER[m[1]];
+            liste.push({ e: p.engine_id, l, v: x.voice_id, sp: "", name: n ? n[0] : x.name, info: n ? `${n[1]}, ${GUETE[m[2]]}` : `${dienst}${/AT$/i.test(l) ? ", Österreich" : /CH$/i.test(l) ? ", Schweiz" : ""}`, rang: m ? ["high", "medium", "low", "x_low"].indexOf(m[2]) : 0 });
+          }
+        }
+      }
+      this._sListe = liste.sort((a1, b1) => (a1.rang || 0) - (b1.rang || 0));
     } catch (_) {
-      g.sprache = "";
+      this._sListe = [];
     }
+    this._zeichnen();
+    return this._sListe;
+  }
+  _istStimme(x, g) {
+    return x.e === g.stimme && x.v === (g.sprecher || "") && x.sp === (g.weise || "");
+  }
+  /* Angaben für tts.speak: Sprache immer festlegen, sonst spricht der Dienst in seiner Voreinstellung (oft Englisch) */
+  _stimmWahl(g) {
+    const o = { ...g.sprecher ? { voice: g.sprecher } : {}, ...g.weise ? { speaker: g.weise } : {} };
+    return { ...g.sprache ? { language: g.sprache } : {}, ...Object.keys(o).length ? { options: o } : {} };
+  }
+  /* Gewählte Stimme prüfen. Kann sie kein Deutsch oder gibt es sie nicht mehr, eine deutsche nehmen. */
+  async _spracheWaehlen() {
+    const g = this._g;
+    const l = await this._stimmenLaden();
+    if (!l) return;
+    const x = l.find((y) => this._istStimme(y, g) && (!g.sprache || y.l === g.sprache)) || l.find((y) => y.e === g.stimme) || l[0];
+    if (x) Object.assign(g, { stimme: x.e, sprecher: x.v, weise: x.sp, sprache: x.l });
+    else g.sprache = "";
+  }
+  /* Hörprobe auf diesem Gerät */
+  async _stimmProbe(x) {
+    var _a;
+    (_a = this._ton) == null ? void 0 : _a.pause();
+    this._probeText = `${x.name}: Hörprobe wird geladen …`;
+    this._zeichnen();
+    const fertig = (t) => {
+      this._probeText = t;
+      this._zeichnen();
+    };
+    try {
+      const g = { stimme: x.e, sprache: x.l, sprecher: x.v, weise: x.sp };
+      const { language, options } = this._stimmWahl(g);
+      const a = await this._hass.callApi("POST", "tts_get_url", { engine_id: x.e, message: this._probeSatz || "Hallo! So klingt meine Stimme.", cache: true, language, options });
+      const ton = this._ton = new Audio(a.path || a.url);
+      ton.dataset.k = "stimme";
+      ton.onplaying = () => fertig("");
+      ton.onerror = () => fertig(`${x.name} ließ sich nicht abspielen. Beim ersten Mal muss die Stimme erst geladen werden, versuch es in einer Minute noch einmal.`);
+      await ton.play();
+    } catch (e) {
+      if ((e == null ? void 0 : e.name) !== "AbortError" && this._probeText) fertig(`${x.name} ließ sich nicht abspielen.`);
+    }
+  }
+  _gehe(pfad) {
+    history.pushState(null, "", pfad);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+  /* Auswahl der Stimmen samt Hinweis, wie man weitere bekommt */
+  _stimmenHtml(g) {
+    var _a;
+    this._stimmenLaden();
+    const l = this._sListe;
+    const viele = l == null ? void 0 : l.some((x) => /^de_DE-/.test(x.v));
+    const teile = ((_a = this._hass.config) == null ? void 0 : _a.components) || [];
+    const liste = !l ? "<p>Stimmen werden geladen …</p>" : l.length ? `<div class="C ${l.length > 12 ? "viele" : ""}">${l.map((x, i) => `<button data-a="stimme" data-v="${i}" class="${this._istStimme(x, g) ? "on" : ""}" aria-pressed="${this._istStimme(x, g)}"><ha-icon icon="${/fluest|flüst/.test(x.name) ? "mdi:volume-low" : "mdi:account-voice"}"></ha-icon><span>${esc(x.name)}<small>${esc(x.info)}</small></span></button>`).join("")}</div><p role="status">${esc(this._probeText || "Antippen wählt die Stimme und spielt sie auf diesem Gerät vor.")}</p>` : "<p>Es ist noch keine deutsche Stimme eingerichtet.</p>";
+    const mehr = !l || viele ? "" : teile.includes("hassio") ? '<p>Mehr deutsche Stimmen gibt es kostenlos mit „Piper“: 1. installieren und starten, 2. unter Geräte &amp; Dienste bei „Piper“ auf Hinzufügen tippen. Danach stehen sie hier.</p><div class="C" style="margin-top:10px"><button data-a="gehe" data-v="/_my_redirect/supervisor_addon?addon=core_piper"><ha-icon icon="mdi:download"></ha-icon>1. Piper installieren</button><button data-a="gehe" data-v="/config/integrations/dashboard"><ha-icon icon="mdi:plus"></ha-icon>2. Piper hinzufügen</button></div>' : '<p>Mehr deutsche Stimmen gibt es kostenlos mit „Piper“. Bei deiner Installation läuft Piper als eigener Docker-Container (rhasspy/wyoming-piper, Port 10200). Danach hier mit der Adresse des Servers verbinden.</p><div class="C" style="margin-top:10px"><button data-a="gehe" data-v="/_my_redirect/config_flow_start?domain=wyoming"><ha-icon icon="mdi:plus"></ha-icon>Piper verbinden</button></div>';
+    const google = l && !l.some((x) => x.name === "Google") && !viele ? '<div class="C" style="margin-top:10px"><button data-a="gehe" data-v="/_my_redirect/config_flow_start?domain=google_translate"><ha-icon icon="mdi:plus"></ha-icon>Google-Stimme hinzufügen</button></div>' : "";
+    return `${liste}${mehr}${google}`;
   }
   async _gongSchreiben() {
     var _a, _b;
     let hinweis = "";
     await this._spracheWaehlen();
+    this._g.fassung = GONG_FASSUNG;
     try {
       for (const k of /* @__PURE__ */ new Set([KLAENGE.find((x) => x.id === this._g.klang) || KLAENGE[0], this._durchsageKlang()])) {
         if (!((_a = this._g.lokal) == null ? void 0 : _a.includes(k.id)) && this._hass.fetchWithAuth) {
@@ -1183,7 +1276,10 @@ class RaumDashboard extends HTMLElement {
     const st = this._hass.states;
     const e = this._gongEnt();
     const admin = ((_a = this._hass.user) == null ? void 0 : _a.is_admin) !== false;
-    if (!this._g && !e) this._gEntwurf || (this._gEntwurf = this._gongNeu(raum));
+    if (!this._g && !e) {
+      this._gEntwurf || (this._gEntwurf = this._gongNeu(raum));
+      this._stimmenLaden();
+    }
     const g = this._g || this._gEntwurf;
     const wahl = (k2, liste, kl = "") => `<div class="C ${kl}">${liste.map(([v, t, icon]) => `<button data-a="g" data-e="${k2}" data-v="${esc(JSON.stringify(v))}" class="${g[k2] === v ? "on" : ""}" aria-pressed="${g[k2] === v}">${icon ? `<ha-icon icon="${icon}"></ha-icon>` : ""}${esc(t)}</button>`).join("")}</div>`;
     const schalter = (k2, t, klein = "") => `<button class="S" role="switch" aria-checked="${!!g[k2]}" data-a="g" data-e="${k2}" data-v="${!g[k2]}"><span>${t}${klein ? `<small>${klein}</small>` : ""}</span><i></i></button>`;
@@ -1217,12 +1313,13 @@ class RaumDashboard extends HTMLElement {
     const h = d.getHours();
     const probe = g.text.replace(/{uhrzeit}/g, this._gongZeit(d)).replace(/{gruss}/g, h >= 4 && h < 11 ? "Guten Morgen" : h >= 11 && h < 18 ? "Guten Tag" : "Guten Abend").replace(/{temperatur}/g, wetter ? this._zahl(wetter.attributes.temperature, 0) : "–");
     const stunden = (key) => `<select data-a="gsel" data-e="${key}" aria-label="${key === "von" ? "Von" : "Bis"}">${[...Array(24)].map((_, i) => `<option value="${i}" ${g[key] === i ? "selected" : ""}>${i} Uhr</option>`).join("")}</select>`;
-    const ansage = g.art === "gong" ? "" : !stimmen.length ? "<p>Für die Ansage fehlt noch eine Stimme. Füge in Home Assistant unter Einstellungen → Geräte &amp; Dienste „Google Translate Text-to-Speech“ hinzu.</p>" : `<div class="C" style="margin-top:12px">${vorlagen.map(([n, t]) => `<button data-a="g" data-e="text" data-v="${esc(JSON.stringify(t))}" class="${g.text === t ? "on" : ""}" aria-pressed="${g.text === t}">${n}</button>`).join("")}<button data-a="geigen" class="${eigen ? "on" : ""}" aria-pressed="${eigen}">Eigener Text</button></div>
-        ${eigen ? `<div class="F"><input type="text" maxlength="200" data-a="gtext" value="${esc(g.text)}" aria-label="Eigener Ansagetext"></div><p>Platzhalter: {uhrzeit}, {gruss}, {temperatur}</p>` : ""}<p>Klingt so: „${esc(probe)}“</p>
-        ${stimmen.length > 1 ? `<div class="F">Stimme<select data-a="gsel" data-e="stimme" aria-label="Stimme">${stimmen.map((i) => `<option value="${esc(i)}" ${g.stimme === i ? "selected" : ""}>${esc(this._name(i))}</option>`).join("")}</select></div>` : ""}`;
+    this._probeSatz = probe;
+    const ansage = g.art === "gong" ? "" : `<div class="C" style="margin-top:12px">${vorlagen.map(([n, t]) => `<button data-a="g" data-e="text" data-v="${esc(JSON.stringify(t))}" class="${g.text === t ? "on" : ""}" aria-pressed="${g.text === t}">${n}</button>`).join("")}<button data-a="geigen" class="${eigen ? "on" : ""}" aria-pressed="${eigen}">Eigener Text</button></div>
+        ${eigen ? `<div class="F"><input type="text" maxlength="200" data-a="gtext" value="${esc(g.text)}" aria-label="Eigener Ansagetext"></div><p>Platzhalter: {uhrzeit}, {gruss}, {temperatur}</p>` : ""}<p>Klingt so: „${esc(probe)}“</p>`;
     return `<section class="G">${kopf}
       <div class="b"><h3>Klang</h3>${wahl("klang", KLAENGE.map((x) => [x.id, x.name, x.icon]))}<p>Antippen spielt den Klang auf diesem Gerät vor.</p>${k.schlag ? schalter("zaehlen", "Stunden mitzählen", "Um 3 Uhr drei Schläge, um 4 Uhr vier") : ""}</div>
       <div class="b"><h3>Was soll kommen?</h3>${wahl("art", [["gong", "Nur Gong"], ["beides", "Gong + Ansage"], ["ansage", "Nur Ansage"]], "d3")}${ansage}</div>
+      <div class="b"><h3>Stimme</h3>${this._stimmenHtml(g)}</div>
       <div class="b"><h3>Wann?</h3>${wahl("takt", [[60, "Jede Stunde"], [30, "Alle 30 Min"], [15, "Alle 15 Min"]], "d3")}<div class="F">Von${stunden("von")}bis${stunden("bis")}</div>${schalter("still", "Musik nicht unterbrechen", "Fällt aus, wenn der Lautsprecher gerade spielt")}</div>
       <div class="b"><h3>Lautstärke</h3>${this._regler("glaut", "gong", g.laut, "Lautstärke des Gongs", "#ffd479").replace("<label>", '<label class="lt">')}<p>Danach ist der Lautsprecher wieder wie vorher: Lautstärke, Quelle, Ein oder Aus.</p></div>
       ${boxen}
@@ -1382,7 +1479,7 @@ class RaumDashboard extends HTMLElement {
     }, 600);
   }
   _klick(e) {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const b = e.target.closest("button[data-a]");
     clearTimeout(this._halten);
     this._belegt = false;
@@ -1406,10 +1503,21 @@ class RaumDashboard extends HTMLElement {
         if (id === "klang") this._vorhoeren(this._g.klang);
         this._gongMerken(id === "pause");
         break;
+      case "stimme": {
+        const x = (_b = this._sListe) == null ? void 0 : _b[Number(v)];
+        if (!x) break;
+        Object.assign(this._g, { stimme: x.e, sprecher: x.v, weise: x.sp, sprache: x.l });
+        this._stimmProbe(x);
+        this._gongMerken();
+        break;
+      }
+      case "gehe":
+        this._gehe(v);
+        break;
       case "geigen":
         this._g.text = `${this._g.text} `;
         this._zeichnen();
-        (_b = this.shadowRoot.querySelector("[data-a=gtext]")) == null ? void 0 : _b.focus();
+        (_c = this.shadowRoot.querySelector("[data-a=gtext]")) == null ? void 0 : _c.focus();
         break;
       case "gbox": {
         const g = this._g || this._gEntwurf;
@@ -1455,8 +1563,8 @@ class RaumDashboard extends HTMLElement {
       case "hoch":
       case "runter": {
         const li = b.closest("li");
-        if (a === "hoch") (_c = li.previousElementSibling) == null ? void 0 : _c.before(li);
-        else (_d = li.nextElementSibling) == null ? void 0 : _d.after(li);
+        if (a === "hoch") (_d = li.previousElementSibling) == null ? void 0 : _d.before(li);
+        else (_e = li.nextElementSibling) == null ? void 0 : _e.after(li);
         li.scrollIntoView({ block: "nearest" });
         b.focus({ preventScroll: true });
         break;
@@ -1479,7 +1587,7 @@ class RaumDashboard extends HTMLElement {
         this._wechsel(v);
         break;
       case "tab":
-        (_e = this.shadowRoot.activeElement) == null ? void 0 : _e.blur();
+        (_f = this.shadowRoot.activeElement) == null ? void 0 : _f.blur();
         this._tab = v;
         this._zeigen = true;
         this._zeichnen();
@@ -1514,9 +1622,9 @@ class RaumDashboard extends HTMLElement {
         const at = this._hass.states[id].attributes;
         const schritt = num(at.target_temp_step) || 0.5;
         const roh = this._soll(id) + Number(v) * schritt;
-        const wert = Math.min((_f = at.max_temp) != null ? _f : 35, Math.max((_g = at.min_temp) != null ? _g : 5, Math.round(roh * 100) / 100));
+        const wert = Math.min((_g = at.max_temp) != null ? _g : 35, Math.max((_h = at.min_temp) != null ? _h : 5, Math.round(roh * 100) / 100));
         this._ziel[id] = { wert, zeit: Date.now() };
-        clearTimeout((_h = this._senden) == null ? void 0 : _h[id]);
+        clearTimeout((_i = this._senden) == null ? void 0 : _i[id]);
         (this._senden || (this._senden = {}))[id] = setTimeout(() => this._dienst("climate", "set_temperature", { entity_id: id, temperature: wert }), 500);
         setTimeout(() => this._zeichnen(), 4200);
         this._zeichnen();
@@ -1538,7 +1646,7 @@ class RaumDashboard extends HTMLElement {
     if (a === "dtext") return;
     if (a === "gsel" || a === "gtext" || a === "galt") {
       const v = e.target.value;
-      if (a === "gsel") this._g[id] = id === "stimme" ? v : Number(v);
+      if (a === "gsel") this._g[id] = Number(v);
       if (a === "gtext") this._g.text = v.trim() || ANSAGEN[0][1];
       if (a === "galt") {
         if (!v) return;
