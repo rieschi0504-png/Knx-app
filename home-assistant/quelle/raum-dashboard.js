@@ -279,6 +279,7 @@ ha-icon{display:inline-flex;--mdc-icon-size:24px;pointer-events:none}
 .m button{display:flex;align-items:center;gap:13px;text-align:left}
 .m ha-icon{--mdc-icon-size:42px}
 .m b{display:block;font-size:20px;line-height:1.15;font-weight:700}.m small{font-size:14px;color:var(--t2)}
+.hz,.hz span{min-width:0;overflow-wrap:anywhere}.hz.an ha-icon{color:var(--an)}.hz.wa ha-icon,.hz.wa b{color:#ff8f66}
 .q{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 @media(min-width:700px){.q{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.m{grid-template-columns:repeat(4,1fr)}}
 .x{contain:layout paint;position:relative;overflow:hidden;min-height:212px;display:flex;justify-content:space-between;padding:12px 10px 16px 0}
@@ -724,7 +725,7 @@ class RaumDashboard extends HTMLElement {
     const personen = this._alle('person');
     if (this._frage && !this._hass.states[this._frage.id]) this._frage = null;
     const kontakte = inh.tor ? this._alle('binary_sensor').filter((i) => this._hass.states[i]?.attributes.device_class === 'garage_door') : [];
-    this._ids = [...Object.values(inh).flat(), ...(inh.gong ? (this._tab === 'gong' ? [...this._alle('automation'), ...this._alle('tts')] : [this._gongEnt()].filter(Boolean)) : []), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean)];
+    this._ids = [...Object.values(inh).flat(), ...(inh.gong ? (this._tab === 'gong' ? [...this._alle('automation'), ...this._alle('tts')] : [this._gongEnt()].filter(Boolean)) : []), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean), ...this._anlage(raum).map((a) => a.id)];
 
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
@@ -937,13 +938,33 @@ class RaumDashboard extends HTMLElement {
     return info(ids.slice(0, 3), '').join('');
   }
 
+  /* Heizung und Warmwasser: reine Anzeige, Antippen öffnet nur die Details.
+     „Haus“ zeigt Pumpe, Störung und alle Ventile, ein Raum nur sein eigenes Ventil. */
+  _anlage(raum) {
+    const st = this._hass.states;
+    const ent = this._hass.entities || {};
+    const aus = this._config.ausblenden || [];
+    const alle = (d, re) => this._alle(d).filter((i) => re.test(i) && st[i] && !aus.includes(i) && !(ent[i] && ent[i].hidden));
+    const text = (i, an, ab) => (st[i].state === 'unknown' ? 'Unbekannt' : weg(st[i]) ? 'Nicht verfügbar' : st[i].state === 'on' ? an : st[i].state === 'off' ? ab : this._wert(i));
+    const ventile = alle('sensor', /_heizung_ventil$/).map((id) => ({ id, art: '', icon: 'mdi:valve', name: this._name(id).replace(/\s*Heizung Ventil$/, ''), wert: text(id) }));
+    if (raum.id !== ALLE) return ventile.filter((v) => v.name === raum.name).map((v) => ({ ...v, name: 'Heizungs\u00ADventil' }));
+    return [
+      ...alle('binary_sensor', /zirkulationspumpe$/).map((id) => ({ id, art: st[id].state === 'on' ? 'an' : '', icon: 'mdi:pump', name: 'Zirkulations\u00ADpumpe', wert: text(id, 'In Betrieb', 'Aus') })),
+      ...alle('binary_sensor', /heizungsaktor_storung$/).map((id) => ({ id, art: st[id].state === 'on' ? 'wa' : '', icon: st[id].state === 'on' ? 'mdi:alert-circle' : 'mdi:radiator', name: 'Heizungs\u00ADaktor', wert: text(id, 'Störung', 'OK') })),
+      ...ventile.sort((a, b) => SORT.compare(a.name, b.name)).map((v) => ({ ...v, name: `Ventil ${v.name}` }))
+    ];
+  }
+
   _uebersicht(kats, inh, raum) {
     const werte = MESSWERTE.map((m) => ({ ...m, ...this._messung(m.k, raum, inh) })).filter((m) => m.wert).slice(0, 4);
     const karten = kats.filter((k) => k.id !== 'sensoren');
-    if (!karten.length && !werte.length) {
+    const haus = raum.id === ALLE;
+    const anlage = this._anlage(raum).map((a) => `<button class="hz ${a.art}" data-a="info" data-e="${esc(a.id)}"><ha-icon icon="${a.icon}"></ha-icon><span><b>${esc(a.wert)}</b><small>${esc(a.name)}</small></span></button>`).join('');
+    if (!karten.length && !werte.length && !anlage) {
       return `<div class="b d"><b>Hier ist noch nichts zu sehen.</b><br>Ordne deine Geräte in Home Assistant einem Bereich zu: Einstellungen → Bereiche. Danach erscheinen sie hier von allein.</div>`;
     }
-    return `${werte.length ? `<section class="b m">${werte.map((m) => `<button ${m.id ? `data-a="info" data-e="${esc(m.id)}"` : `data-a="tab" data-v="${m.tab}"`}><ha-icon icon="${m.icon}"></ha-icon><span><b>${esc(m.wert)}</b><small>${m.schnitt ? 'Ø ' : ''}${m.name}</small></span></button>`).join('')}</section>` : ''}
+    return `${werte.length || (!haus && anlage) ? `<section class="b m">${werte.map((m) => `<button ${m.id ? `data-a="info" data-e="${esc(m.id)}"` : `data-a="tab" data-v="${m.tab}"`}><ha-icon icon="${m.icon}"></ha-icon><span><b>${esc(m.wert)}</b><small>${m.schnitt ? 'Ø ' : ''}${m.name}</small></span></button>`).join('')}${haus ? '' : anlage}</section>` : ''}
+      ${haus && anlage ? `<h2>Heizung &amp; Warmwasser</h2><section class="b m">${anlage}</section>` : ''}
       <section class="q">${karten.map((k) => `<div class="b x"><button class="z" data-a="tab" data-v="${k.id}" aria-label="${k.name} öffnen"><span><b>${k.name}</b><small>${esc(this._unter(k.id, inh[k.id]))}</small></span>${bild(k.bild, this._bilddaten(k.id, inh))}</button><div class="y">${this._knoepfe(k.id, inh[k.id], raum)}</div></div>`).join('')}</section>
       ${inh.szenen ? `<h2>Szenen</h2><section class="n">${inh.szenen.map((i) => `<button data-a="szene" data-e="${esc(i)}"><ha-icon icon="${esc(this._icon(i))}"></ha-icon>${esc(this._name(i, raum.id === ALLE ? '' : raum.name))}</button>`).join('')}</section>` : ''}`;
   }
