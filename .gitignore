@@ -7,3 +7,7 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+*.jks
+*.keystore
+*.p12
+*.pfx

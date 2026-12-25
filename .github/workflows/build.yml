@@ -26,8 +26,30 @@ jobs:
       - name: Tests ausführen
         run: gradle --no-daemon testDebugUnitTest
 
+      - name: Schlüssel bereitlegen
+        env:
+          SCHLUESSEL: ${{ secrets.KNX_SCHLUESSEL }}
+          PASSWORT: ${{ secrets.KNX_SCHLUESSEL_PASSWORT }}
+        run: |
+          if [ -z "$SCHLUESSEL" ] || [ -z "$PASSWORT" ]; then
+            echo "::error::Die Geheimnisse KNX_SCHLUESSEL und KNX_SCHLUESSEL_PASSWORT fehlen (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          printf '%s' "$SCHLUESSEL" | base64 --decode > "$RUNNER_TEMP/knx-app.p12"
+
       - name: APK bauen
+        env:
+          KNX_SCHLUESSEL_DATEI: ${{ runner.temp }}/knx-app.p12
+          KNX_SCHLUESSEL_PASSWORT: ${{ secrets.KNX_SCHLUESSEL_PASSWORT }}
         run: gradle --no-daemon assembleRelease
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/knx-app.p12"
+
+      - name: Signatur prüfen
+        run: |
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
       - name: APK umbenennen
         run: cp app/build/outputs/apk/release/app-release.apk KNX-Zuhause.apk

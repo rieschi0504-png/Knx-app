@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -18,22 +20,28 @@ android {
     }
 
     signingConfigs {
-        // Fester Schlüssel, damit Updates ohne Deinstallation funktionieren (nur für private Nutzung)
-        create("app") {
-            storeFile = file("signing/knx-app.jks")
-            storePassword = "knxzuhause"
-            keyAlias = "knx"
-            keyPassword = "knxzuhause"
+        // Der Schlüssel liegt nicht im Projekt, sondern als Geheimnis bei GitHub Actions (siehe README)
+        val schluessel = System.getenv("KNX_SCHLUESSEL_DATEI")
+        val passwort = System.getenv("KNX_SCHLUESSEL_PASSWORT")
+        if (!schluessel.isNullOrBlank() && !passwort.isNullOrBlank()) {
+            create("app") {
+                storeFile = file(schluessel)
+                storeType = "PKCS12"
+                storePassword = passwort
+                // Die Datei enthält genau einen Schlüssel, sein Name wird ausgelesen
+                keyAlias = KeyStore.getInstance("PKCS12").run {
+                    file(schluessel).inputStream().use { load(it, passwort.toCharArray()) }
+                    aliases().toList().single { isKeyEntry(it) }
+                }
+                keyPassword = passwort
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("app")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("app")
+            signingConfig = signingConfigs.findByName("app")
         }
     }
 

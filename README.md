@@ -19,3 +19,11 @@ Die fertige `KNX-Zuhause.apk` liegt unter **Releases**.
 
 ## Selbst bauen
 Android Studio öffnen → Projekt öffnen → `Build > Build APK`.
+
+## Signierschlüssel
+Der Schlüssel gehört nicht ins Projekt. GitHub Actions liest ihn aus zwei Geheimnissen
+(**Settings → Secrets and variables → Actions**):
+- `KNX_SCHLUESSEL`: die PKCS12-Datei, als Base64-Text
+- `KNX_SCHLUESSEL_PASSWORT`: das Passwort dazu
+
+Die Schlüsseldatei gut sichern: Ohne sie lassen sich keine Updates mehr installieren.
