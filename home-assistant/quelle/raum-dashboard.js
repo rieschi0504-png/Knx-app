@@ -369,9 +369,16 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 button:hover{filter:brightness(1.12)}button:focus-visible{outline:4px solid #fff;outline-offset:3px}}
 @media(max-width:350px){.z svg{width:78px;height:78px}.o{width:46px;height:46px}.m ha-icon{--mdc-icon-size:32px}.m b{font-size:17px}}
 /* Handy: Räume größer zum Wischen, Menüknopf statt der Kopfleiste von Home Assistant */
-.v>.mn{display:none}
+.v>.mn,.v>.kn{display:none}
+.v .kt{flex:1;margin:0;padding:0 8px;font-size:24px;line-height:60px;letter-spacing:-.02em}
+.R{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;padding-top:8px}
+.R button{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:12px;min-height:116px;padding:14px 14px 16px 16px;text-align:left}
+.R button:active{background:var(--c)}
+.R ha-icon{--mdc-icon-size:36px}.R .an ha-icon{color:var(--an)}
+.R span{width:100%}.R b{display:block;font-size:18px;line-height:1.2;font-weight:700;overflow-wrap:anywhere;hyphens:auto}.R small{display:block;margin-top:3px;font-size:14px;color:var(--t2)}
 @media ${HANDY}{.r{gap:28px}.r button{height:60px;font-size:20px;font-weight:600}.v>button{height:60px;width:50px}
-:host([kopflos]) .v>.mn{display:grid;box-shadow:none}:host([kopflos]) .r{padding-left:6px}}
+.v>.kn{display:grid;box-shadow:none}.v>.so{display:none}.r{padding-left:6px}
+:host([kopflos]) .v>.mn{display:grid;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
@@ -427,6 +434,7 @@ class RaumDashboard extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this._raum = null;
     this._tab = 'start';
+    this._kacheln = window.matchMedia(HANDY).matches; // auf dem Handy mit allen Räumen als Kacheln beginnen
     this._ziel = {};      // gerade eingestellte Solltemperaturen, bis Home Assistant sie bestätigt
     this._ids = [];
     this._mLauf = {};       // laufende Befehle je Gerät
@@ -751,13 +759,14 @@ class RaumDashboard extends HTMLElement {
     const kontakte = inh.tor ? this._alle('binary_sensor').filter((i) => this._hass.states[i]?.attributes.device_class === 'garage_door') : [];
     this._ids = [...Object.values(inh).flat(), ...(inh.gong ? (this._tab === 'gong' ? [...this._alle('automation'), ...this._alle('tts')] : [this._gongEnt()].filter(Boolean)) : []), ...kontakte, ...personen, ...[raum.temp, raum.feucht].filter(Boolean), ...this._anlage(raum).map((a) => a.id)];
 
+    if (this._kacheln) this._ids.push(...this._raeume.flatMap((x) => [x.temp, ...(this._inhalt[x.id]?.licht || []), ...(this._inhalt[x.id]?.klima || []), ...(this._inhalt[x.id]?.sensoren || [])]).filter(Boolean));
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
     const html = `<div class="w"><div class="i">
-      <div class="v"><button class="mn" data-a="menue" aria-label="Menü" title="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
+      ${this._kacheln ? this._kachelSeite() : `<div class="v"><button class="mn" data-a="menue" aria-label="Menü" title="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><button class="kn" data-a="kacheln" aria-label="Alle Räume" title="Alle Räume"><ha-icon icon="mdi:view-grid"></ha-icon></button><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button class="so" data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : 'Übersicht'}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? 'on' : ''}" ${t.id === this._tab ? 'aria-current="true"' : ''}><span>${bild(t.bild, this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join('')}</nav>
-      <main>${kat?.id === 'gong' ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
+      <main>${kat?.id === 'gong' ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>`}
     </div>${this._frage ? this._frageHtml() : ''}${this._sort ? this._sortHtml() : ''}${this._mb ? this._mbHtml() : ''}</div>`;
 
     this._gezeichnet = Date.now();
@@ -977,6 +986,18 @@ class RaumDashboard extends HTMLElement {
       ...alle('binary_sensor', /heizungsaktor_storung$/).map((id) => ({ id, art: st[id].state === 'on' ? 'wa' : '', icon: st[id].state === 'on' ? 'mdi:alert-circle' : 'mdi:radiator', name: 'Heizungs\u00ADaktor', wert: text(id, 'Störung', 'OK') })),
       ...ventile.sort((a, b) => SORT.compare(a.name, b.name)).map((v) => ({ ...v, name: `Ventil ${v.name}` }))
     ];
+  }
+
+  /* Alle Räume als Kacheln: ein Tipp öffnet den Raum */
+  _kachelSeite() {
+    const kachel = (r) => {
+      const inh = this._inhalt[r.id] || {};
+      const an = (inh.licht || []).filter((i) => this._an(i)).length;
+      const text = [this._messung('temperature', r, inh)?.wert, an ? 'Licht an' : ''].filter(Boolean).join(' · ');
+      return `<button class="b ${an ? 'an' : ''}" data-a="raum" data-v="${esc(r.id)}"><ha-icon icon="${esc(r.icon)}"></ha-icon><span><b>${esc(r.name)}</b><small>${esc(text)}</small></span></button>`;
+    };
+    return `<div class="v"><button class="mn" data-a="menue" aria-label="Menü" title="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><h1 class="kt">Räume</h1>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
+      <main class="R" lang="de">${this._raeume.map(kachel).join('')}</main>`;
   }
 
   _uebersicht(kats, inh, raum) {
@@ -1685,7 +1706,7 @@ class RaumDashboard extends HTMLElement {
     // Nicht am Bildschirmrand (Seitenmenü, Zurück-Geste), nicht auf Leisten und Schiebereglern
     const rand = t.clientX < 24 || t.clientX > window.innerWidth - 24;
     if (e.touches.length > 1) { this._wischEnde(false); return; }
-    this._wisch = rand || this._frage || this._sort || this._mb || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
+    this._wisch = rand || this._kacheln || this._frage || this._sort || this._mb || e.target.closest('.s, input') ? null : { x: t.clientX, y: t.clientY, dx: 0, zeit: Date.now(), quer: false };
   }
 
   _wischZug(e) {
@@ -1845,7 +1866,13 @@ class RaumDashboard extends HTMLElement {
         else this._dienst(dom(f.id), /button$/.test(dom(f.id)) ? 'press' : 'turn_on', { entity_id: f.id });
         break;
       }
-      case 'raum': this._tab = 'start'; this._wechsel(v); break;
+      case 'raum': {
+        const neu = this._kacheln;
+        this._kacheln = false; this._tab = 'start'; this._wechsel(v);
+        if (neu) window.scrollTo(0, 0);
+        break;
+      }
+      case 'kacheln': this.shadowRoot.activeElement?.blur(); this._kacheln = true; this._zeichnen(); window.scrollTo(0, 0); break;
       case 'tab': this.shadowRoot.activeElement?.blur(); this._tab = v; this._zeigen = true; this._zeichnen(); break;
       case 'info': this._info(id); break;
       case 'schalten': this._dienst(dom(id), this._an(id) ? 'turn_off' : 'turn_on', { entity_id: id }); break;
