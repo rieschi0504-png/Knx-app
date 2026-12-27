@@ -248,6 +248,11 @@ const BILDER = {
     <path d="M60 77c4 5 6 7 6 10a6 6 0 0 1-12 0c0-3 2-5 6-10z" fill="#5e9ad6"/>`),
 };
 
+// Handy, hochkant oder quer
+const HANDY = '(max-width:699px),(max-height:500px)';
+// Kopfleiste von Home Assistant auf dem Handy ausblenden, beim Bearbeiten bleibt sie sichtbar
+const OHNE_KOPF = `@media ${HANDY}{div:not(.edit-mode)>.header{display:none}div:not(.edit-mode)>hui-view-container{--header-height:0px;background:#242e42}}`;
+
 const CSS = `
 :host{display:block;--g:#242e42;--p:#4b5975;--k:#3c475e;--o:#37445c;--c:#717a92;--ck:#5b6275;--t:#fff;--t2:#cdd4e3;--an:#ffd479}
 *{box-sizing:border-box;min-width:0}
@@ -363,6 +368,10 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .l{grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}.e b,.c b{font-size:20px}.e small,.c small{font-size:17px}
 button:hover{filter:brightness(1.12)}button:focus-visible{outline:4px solid #fff;outline-offset:3px}}
 @media(max-width:350px){.z svg{width:78px;height:78px}.o{width:46px;height:46px}.m ha-icon{--mdc-icon-size:32px}.m b{font-size:17px}}
+/* Handy: Räume größer zum Wischen, Menüknopf statt der Kopfleiste von Home Assistant */
+.v>.mn{display:none}
+@media ${HANDY}{.r{gap:28px}.r button{height:60px;font-size:20px;font-weight:600}.v>button{height:60px;width:50px}
+:host([kopflos]) .v>.mn{display:grid;box-shadow:none}:host([kopflos]) .r{padding-left:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
@@ -451,11 +460,26 @@ class RaumDashboard extends HTMLElement {
   connectedCallback() {
     this._sichtbar = () => { if (!document.hidden && this._offen) { this._offen = false; this._zeichnen(); } };
     document.addEventListener('visibilitychange', this._sichtbar);
-    requestAnimationFrame(() => this._mitte());
+    requestAnimationFrame(() => { this._mitte(); this._kopfWeg(); });
     for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, this._los);
   }
 
+  /* Nur wenn das Dashboard eine einzige Ansicht hat, sonst fehlten die Reiter zum Umschalten */
+  _kopfWeg() {
+    if (!this.isConnected || this._kopf) return;
+    let n = this;
+    while (n && n.localName !== 'hui-root') n = n.parentNode || n.host;
+    if (!n?.shadowRoot || (n.lovelace?.config?.views?.length ?? 2) > 1) return;
+    this._kopf = document.createElement('style');
+    this._kopf.textContent = OHNE_KOPF;
+    n.shadowRoot.append(this._kopf);
+    this.setAttribute('kopflos', '');
+  }
+
   disconnectedCallback() {
+    this._kopf?.remove();
+    this._kopf = null;
+    this.removeAttribute('kopflos');
     document.removeEventListener('visibilitychange', this._sichtbar);
     clearInterval(this._mTakt);
     this._mTakt = null;
@@ -730,7 +754,7 @@ class RaumDashboard extends HTMLElement {
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: 'start', name: 'Übersicht', bild: 'sofa' }, ...kats];
     const html = `<div class="w"><div class="i">
-      <div class="v"><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
+      <div class="v"><button class="mn" data-a="menue" aria-label="Menü" title="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><nav class="s r" aria-label="Räume">${this._raeume.map((r) => `<button data-a="raum" data-v="${esc(r.id)}" class="${r.id === raum.id ? 'on' : ''}" ${r.id === raum.id ? 'aria-current="true"' : ''}>${esc(r.name)}</button>`).join('')}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ''}</div>
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : 'Übersicht'}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? 'on' : ''}" ${t.id === this._tab ? 'aria-current="true"' : ''}><span>${bild(t.bild, this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join('')}</nav>
       <main>${kat?.id === 'gong' ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
@@ -1796,6 +1820,7 @@ class RaumDashboard extends HTMLElement {
       case 'gtest': this._gongTest(); break;
       case 'durchsage': this._durchsage(v); break;
       case 'dsenden': this._durchsage((this._dText || '').trim()); this._dText = ''; this._zeichnen(); break;
+      case 'menue': this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })); break;
       case 'sort': this._sort = true; this._zeichnen(); break;
       case 'sortnein': this._sort = false; this._zeichnen(); break;
       case 'sortok': {

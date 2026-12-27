@@ -250,6 +250,8 @@ const BILDER = {
     <path d="M36 60l10-9 9 6 12-15 9 8 8-6" fill="none" stroke="#3b4a44" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M60 77c4 5 6 7 6 10a6 6 0 0 1-12 0c0-3 2-5 6-10z" fill="#5e9ad6"/>`)
 };
+const HANDY = "(max-width:699px),(max-height:500px)";
+const OHNE_KOPF = `@media ${HANDY}{div:not(.edit-mode)>.header{display:none}div:not(.edit-mode)>hui-view-container{--header-height:0px;background:#242e42}}`;
 const CSS = `
 :host{display:block;--g:#242e42;--p:#4b5975;--k:#3c475e;--o:#37445c;--c:#717a92;--ck:#5b6275;--t:#fff;--t2:#cdd4e3;--an:#ffd479}
 *{box-sizing:border-box;min-width:0}
@@ -365,6 +367,10 @@ input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;backgr
 .l{grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}.e b,.c b{font-size:20px}.e small,.c small{font-size:17px}
 button:hover{filter:brightness(1.12)}button:focus-visible{outline:4px solid #fff;outline-offset:3px}}
 @media(max-width:350px){.z svg{width:78px;height:78px}.o{width:46px;height:46px}.m ha-icon{--mdc-icon-size:32px}.m b{font-size:17px}}
+/* Handy: Räume größer zum Wischen, Menüknopf statt der Kopfleiste von Home Assistant */
+.v>.mn{display:none}
+@media ${HANDY}{.r{gap:28px}.r button{height:60px;font-size:20px;font-weight:600}.v>button{height:60px;width:50px}
+:host([kopflos]) .v>.mn{display:grid;box-shadow:none}:host([kopflos]) .r{padding-left:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 const SORT = new Intl.Collator("de", { numeric: true });
@@ -506,10 +512,29 @@ class RaumDashboard extends HTMLElement {
       }
     };
     document.addEventListener("visibilitychange", this._sichtbar);
-    requestAnimationFrame(() => this._mitte());
+    requestAnimationFrame(() => {
+      this._mitte();
+      this._kopfWeg();
+    });
     for (const n of ["pointerup", "pointercancel"]) window.addEventListener(n, this._los);
   }
+  /* Nur wenn das Dashboard eine einzige Ansicht hat, sonst fehlten die Reiter zum Umschalten */
+  _kopfWeg() {
+    var _a, _b, _c, _d;
+    if (!this.isConnected || this._kopf) return;
+    let n = this;
+    while (n && n.localName !== "hui-root") n = n.parentNode || n.host;
+    if (!(n == null ? void 0 : n.shadowRoot) || ((_d = (_c = (_b = (_a = n.lovelace) == null ? void 0 : _a.config) == null ? void 0 : _b.views) == null ? void 0 : _c.length) != null ? _d : 2) > 1) return;
+    this._kopf = document.createElement("style");
+    this._kopf.textContent = OHNE_KOPF;
+    n.shadowRoot.append(this._kopf);
+    this.setAttribute("kopflos", "");
+  }
   disconnectedCallback() {
+    var _a;
+    (_a = this._kopf) == null ? void 0 : _a.remove();
+    this._kopf = null;
+    this.removeAttribute("kopflos");
     document.removeEventListener("visibilitychange", this._sichtbar);
     clearInterval(this._mTakt);
     this._mTakt = null;
@@ -847,7 +872,7 @@ class RaumDashboard extends HTMLElement {
     const kat = kats.find((k) => k.id === this._tab);
     const tabs = [{ id: "start", name: "Übersicht", bild: "sofa" }, ...kats];
     const html = `<div class="w"><div class="i">
-      <div class="v"><nav class="s r" aria-label="Räume">${this._raeume.map((r2) => `<button data-a="raum" data-v="${esc(r2.id)}" class="${r2.id === raum.id ? "on" : ""}" ${r2.id === raum.id ? 'aria-current="true"' : ""}>${esc(r2.name)}</button>`).join("")}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ""}</div>
+      <div class="v"><button class="mn" data-a="menue" aria-label="Menü" title="Menü"><ha-icon icon="mdi:menu"></ha-icon></button><nav class="s r" aria-label="Räume">${this._raeume.map((r2) => `<button data-a="raum" data-v="${esc(r2.id)}" class="${r2.id === raum.id ? "on" : ""}" ${r2.id === raum.id ? 'aria-current="true"' : ""}>${esc(r2.name)}</button>`).join("")}</nav>${this._raeume.length > 2 ? '<button data-a="sort" aria-label="Räume sortieren" title="Räume sortieren"><ha-icon icon="mdi:swap-vertical"></ha-icon></button>' : ""}</div>
       <header class="h"><ha-icon icon="${esc(raum.icon)}"></ha-icon><div><h1>${esc(raum.name)}</h1><p>${kat ? kat.name : "Übersicht"}</p></div>${this._person(personen)}</header>
       <nav class="s k" aria-label="Kategorien">${tabs.map((t) => `<button data-a="tab" data-v="${t.id}" class="${t.id === this._tab ? "on" : ""}" ${t.id === this._tab ? 'aria-current="true"' : ""}><span>${bild(t.bild, this._bilddaten(t.id, inh))}</span>${t.name}</button>`).join("")}</nav>
       <main>${(kat == null ? void 0 : kat.id) === "gong" ? this._gongSeite(raum) : kat ? this._liste(kat, inh[kat.id], raum) : this._uebersicht(kats, inh, raum)}</main>
@@ -1078,12 +1103,12 @@ class RaumDashboard extends HTMLElement {
     const ent = this._hass.entities || {};
     const aus = this._config.ausblenden || [];
     const alle = (d, re) => this._alle(d).filter((i) => re.test(i) && st[i] && !aus.includes(i) && !(ent[i] && ent[i].hidden));
-    const text = (i, an, ab) => (st[i].state === "unknown" ? "Unbekannt" : weg(st[i]) ? "Nicht verfügbar" : st[i].state === "on" ? an : st[i].state === "off" ? ab : this._wert(i));
+    const text = (i, an, ab) => st[i].state === "unknown" ? "Unbekannt" : weg(st[i]) ? "Nicht verfügbar" : st[i].state === "on" ? an : st[i].state === "off" ? ab : this._wert(i);
     const ventile = alle("sensor", /_heizung_ventil$/).map((id) => ({ id, art: "", icon: "mdi:valve", name: this._name(id).replace(/\s*Heizung Ventil$/, ""), wert: text(id) }));
-    if (raum.id !== ALLE) return ventile.filter((v) => v.name === raum.name).map((v) => ({ ...v, name: "Heizungs\u00ADventil" }));
+    if (raum.id !== ALLE) return ventile.filter((v) => v.name === raum.name).map((v) => ({ ...v, name: "Heizungs­ventil" }));
     return [
-      ...alle("binary_sensor", /zirkulationspumpe$/).map((id) => ({ id, art: st[id].state === "on" ? "an" : "", icon: "mdi:pump", name: "Zirkulations\u00ADpumpe", wert: text(id, "In Betrieb", "Aus") })),
-      ...alle("binary_sensor", /heizungsaktor_storung$/).map((id) => ({ id, art: st[id].state === "on" ? "wa" : "", icon: st[id].state === "on" ? "mdi:alert-circle" : "mdi:radiator", name: "Heizungs\u00ADaktor", wert: text(id, "Störung", "OK") })),
+      ...alle("binary_sensor", /zirkulationspumpe$/).map((id) => ({ id, art: st[id].state === "on" ? "an" : "", icon: "mdi:pump", name: "Zirkulations­pumpe", wert: text(id, "In Betrieb", "Aus") })),
+      ...alle("binary_sensor", /heizungsaktor_storung$/).map((id) => ({ id, art: st[id].state === "on" ? "wa" : "", icon: st[id].state === "on" ? "mdi:alert-circle" : "mdi:radiator", name: "Heizungs­aktor", wert: text(id, "Störung", "OK") })),
       ...ventile.sort((a, b) => SORT.compare(a.name, b.name)).map((v) => ({ ...v, name: `Ventil ${v.name}` }))
     ];
   }
@@ -1095,7 +1120,7 @@ class RaumDashboard extends HTMLElement {
     if (!karten.length && !werte.length && !anlage) {
       return `<div class="b d"><b>Hier ist noch nichts zu sehen.</b><br>Ordne deine Geräte in Home Assistant einem Bereich zu: Einstellungen → Bereiche. Danach erscheinen sie hier von allein.</div>`;
     }
-    return `${werte.length || (!haus && anlage) ? `<section class="b m">${werte.map((m) => `<button ${m.id ? `data-a="info" data-e="${esc(m.id)}"` : `data-a="tab" data-v="${m.tab}"`}><ha-icon icon="${m.icon}"></ha-icon><span><b>${esc(m.wert)}</b><small>${m.schnitt ? "Ø " : ""}${m.name}</small></span></button>`).join("")}${haus ? "" : anlage}</section>` : ""}
+    return `${werte.length || !haus && anlage ? `<section class="b m">${werte.map((m) => `<button ${m.id ? `data-a="info" data-e="${esc(m.id)}"` : `data-a="tab" data-v="${m.tab}"`}><ha-icon icon="${m.icon}"></ha-icon><span><b>${esc(m.wert)}</b><small>${m.schnitt ? "Ø " : ""}${m.name}</small></span></button>`).join("")}${haus ? "" : anlage}</section>` : ""}
       ${haus && anlage ? `<h2>Heizung &amp; Warmwasser</h2><section class="b m">${anlage}</section>` : ""}
       <section class="q">${karten.map((k) => `<div class="b x"><button class="z" data-a="tab" data-v="${k.id}" aria-label="${k.name} öffnen"><span><b>${k.name}</b><small>${esc(this._unter(k.id, inh[k.id]))}</small></span>${bild(k.bild, this._bilddaten(k.id, inh))}</button><div class="y">${this._knoepfe(k.id, inh[k.id], raum)}</div></div>`).join("")}</section>
       ${inh.szenen ? `<h2>Szenen</h2><section class="n">${inh.szenen.map((i) => `<button data-a="szene" data-e="${esc(i)}"><ha-icon icon="${esc(this._icon(i))}"></ha-icon>${esc(this._name(i, raum.id === ALLE ? "" : raum.name))}</button>`).join("")}</section>` : ""}`;
@@ -2103,6 +2128,9 @@ class RaumDashboard extends HTMLElement {
         this._durchsage((this._dText || "").trim());
         this._dText = "";
         this._zeichnen();
+        break;
+      case "menue":
+        this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
         break;
       case "sort":
         this._sort = true;
