@@ -25,7 +25,7 @@ const KLAENGE = [
   { id: "aufzug", name: "Aufzug", icon: "mdi:elevator-passenger", fest: 2.55, schlag: 0 },
   { id: "dingdong", name: "Türklingel", icon: "mdi:bell-ring", fest: 3.35, schlag: 0 },
   { id: "bahnhof", name: "Bahnhof", icon: "mdi:train", fest: 3.55, schlag: 0 },
-  { id: "klangschale", name: "Klangschale", icon: "mdi:bowl", fest: 6.65, schlag: 0 },
+  { id: "klangschale", name: "Klangschale", icon: "mdi:bowl", fest: 4.25, schlag: 0 },
   { id: "harfe", name: "Harfe", icon: "mdi:music", fest: 3.55, schlag: 0 },
   { id: "digital", name: "Digitaluhr", icon: "mdi:watch", fest: 1.05, schlag: 0 },
   { id: "schlitten", name: "Schlitten", icon: "mdi:snowflake", fest: 3.05, schlag: 0 }
@@ -40,7 +40,7 @@ const SENDER_TIPPS = ["MDR", "NDR", "radio SAW", "Radio Brocken", "Deutschlandfu
 const MEDIEN_TEXT = { off: "Aus", standby: "Aus", idle: "Bereit", on: "An", playing: "Läuft", paused: "Pause", buffering: "Lädt …", unavailable: "Nicht verfügbar", unknown: "Unbekannt" };
 const GONG_ID = "raum_gong";
 const DURCHSAGE_ID = "raum_durchsage";
-const GONG_FASSUNG = 2;
+const GONG_FASSUNG = 3;
 const PIPER = { thorsten: ["Thorsten", "Mann"], karlsson: ["Karlsson", "Mann"], pavoque: ["Pavoque", "Mann"], kerstin: ["Kerstin", "Frau"], ramona: ["Ramona", "Frau"], eva_k: ["Eva", "Frau"] };
 const GUETE = { high: "beste Qualität", medium: "gute Qualität", low: "einfach", x_low: "sehr einfach" };
 const LAUNEN = [["amused", "amüsiert"], ["whisper", "flüstert"], ["sleepy", "müde"], ["surprised", "überrascht"], ["angry", "wütend"], ["drunk", "betrunken"]];
@@ -1553,11 +1553,12 @@ class RaumDashboard extends HTMLElement {
       // Die Lautstärke ist erst bekannt, wenn der Lautsprecher an ist
       { variables: { pegel: "{% set ns = namespace(l=[]) %}{% for i in gong.lautsprecher %}{% set v = state_attr(i, 'volume_level') %}{% if v is number %}{% set ns.l = ns.l + [{'i': i, 'v': v}] %}{% endif %}{% endfor %}{{ ns.l }}" } },
       { action: "media_player.volume_set", continue_on_error: true, target: alle, data: { volume_level: "{{ gong.laut / 100 }}" } },
+      // Manche Lautsprecher melden während des Gongs nie „playing“: Darauf nur kurz warten, sonst entsteht eine lange Pause vor der Ansage
       { if: "{{ art != 'ansage' }}", then: [
         { action: "media_player.play_media", continue_on_error: true, target: alle, data: { media_content_id: "{{ gong.datei | replace('{n}', n | string) }}", media_content_type: "music", announce: true } },
-        { if: "{{ not eigene_ansage }}", then: [{ wait_template: `{{ ${spielt} > 0 }}`, timeout: { seconds: 8 }, continue_on_timeout: true }] },
+        { if: "{{ not eigene_ansage }}", then: [{ wait_template: `{{ ${spielt} > 0 }}`, timeout: { seconds: 0.3 }, continue_on_timeout: true }] },
         { delay: { seconds: "{{ gong.fest + gong.schlag * n }}" } },
-        { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 1 } }], else: [{ wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 5 }, continue_on_timeout: true }] }
+        { if: "{{ eigene_ansage }}", then: [{ delay: { seconds: 1 } }], else: [{ wait_template: `{{ ${spielt} == 0 }}`, timeout: { seconds: 0.05 }, continue_on_timeout: true }] }
       ] },
       { if: "{{ art != 'gong' and gong.stimme != '' }}", then: [
         { action: "tts.speak", continue_on_error: true, target: { entity_id: "{{ gong.stimme }}" }, data: { media_player_entity_id: "{{ gong.lautsprecher }}", message: "{{ nachricht }}", cache: true, ...this._stimmWahl(this._g) } },
